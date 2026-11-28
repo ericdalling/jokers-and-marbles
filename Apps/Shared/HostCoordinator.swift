@@ -3,6 +3,7 @@ import Combine
 import MultipeerConnectivity
 import GameCore
 
+@MainActor
 final class HostCoordinator: ObservableObject {
     let transport = SessionTransport()
     @Published private(set) var state: PublicSession?
@@ -13,9 +14,13 @@ final class HostCoordinator: ObservableObject {
     @Published private(set) var pendingConnection = false
     private var usedNonces: Set<UUID> = []
     private var approval: ((Bool) -> Void)?
+    private var browserApproval: UUID?
     func approveConnection(_ allow: Bool) {
-        let callback = approval; approval = nil; pendingConnection = false; callback?(allow)
+        let callback = approval; approval = nil; browserApproval = nil; pendingConnection = false; callback?(allow)
     }
+    @Published private(set) var browserURL: URL?
+    private var browser: BrowserSession?
+    private var browserSockets: [UUID: AsyncStream<BrowserGameOutput>.Continuation] = [:]
     private var host: HostSession?
     private var presentation: DispatchWorkItem?
     private var identities: [MCPeerID: UUID] = [:]
@@ -51,6 +56,7 @@ final class HostCoordinator: ObservableObject {
             identities = [:]; tokens = [:]; usedNonces = []
             roomCode = String(format: "%06d", Int.random(in: 0...999999))
             roomSecret = UUID().uuidString + UUID().uuidString
+            browser = BrowserSession(code: roomCode)
             transport.host(code: roomCode)
             publish()
         } catch { self.error = String(describing: error) }
@@ -66,7 +72,7 @@ final class HostCoordinator: ObservableObject {
 
     func start() {
         do {
-            guard let host, host.publicState().members.allSatisfy({ identities.values.contains($0.id) }) else { throw HostSessionError.notReady }
+            guard let host, host.publicState().members.allSatisfy({ connectedPlayers.contains($0.id) }) else { throw HostSessionError.notReady }
             try self.host?.start(seed: UInt64.random(in: 0...UInt64.max))
             publish()
         } catch { self.error = String(describing: error) }
@@ -76,6 +82,8 @@ final class HostCoordinator: ObservableObject {
         presentation?.cancel(); presentation = nil
         approveConnection(false)
         transport.stop()
+        pauseBrowser()
+        browser = nil
         host = nil; state = nil; connectedPlayers = []; identities = [:]; tokens = [:]; roomCode = ""
     }
 
@@ -118,9 +126,103 @@ final class HostCoordinator: ObservableObject {
         }
     }
 
+
+    func serveBrowsers(address: String) async {
+        guard browser != nil,
+              let bundle = Bundle.main.resourceURL?.appendingPathComponent("BrowserController")
+        else { return }
+        do {
+            try await BrowserGameServer.run(
+                address: address, bundle: bundle,
+                connect: { [weak self] id in await self?.openBrowserSocket(id) },
+                receive: { [weak self] id, request in await self?.receiveBrowser(request, from: id) },
+                disconnect: { [weak self] id in await self?.closeBrowserSocket(id) },
+                listening: { [weak self] in await self?.renewBrowserLink(address: address) }
+            )
+        } catch {
+            if !Task.isCancelled { self.error = "Browser hosting failed. Check the host IPv4 address and port." }
+        }
+    }
+
+    func renewBrowserLink(address: String) {
+        guard browser != nil else { return }
+        browser?.renewAdmission(now: Date())
+        guard let ticket = browser?.ticket else { return }
+        browserURL = URL(string: "http://\(address):\(BrowserGameServer.port)/?room=\(roomCode)#ticket=\(ticket.uuidString)")
+    }
+
+    func pauseBrowser() {
+        browserURL = nil
+        if browserApproval != nil { approveConnection(false) }
+        for (connection, socket) in browserSockets {
+            browser?.disconnect(connection)
+            socket.finish()
+        }
+        browserSockets.removeAll()
+        publish()
+    }
+
+    private func openBrowserSocket(_ id: UUID) -> AsyncStream<BrowserGameOutput>? {
+        guard browserURL != nil, browserSockets.count < 24 else { return nil }
+        let (stream, socket) = AsyncStream<BrowserGameOutput>.makeStream(bufferingPolicy: .bufferingNewest(32))
+        browserSockets[id] = socket
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(90))
+            guard let self, let host = self.host,
+                  self.browser?.snapshot(host: host, connection: id) == nil else { return }
+            self.closeBrowserSocket(id)
+        }
+        return stream
+    }
+
+    private func closeBrowserSocket(_ id: UUID) {
+        if browserApproval == id { approveConnection(false) }
+        browserSockets.removeValue(forKey: id)?.finish()
+        browser?.disconnect(id)
+        publish()
+    }
+
+    private func receiveBrowser(_ request: BrowserRequest, from id: UUID, approved: Bool = false) {
+        if case let .join(code, ticket, _, _) = request.action, ticket == nil, !approved,
+           code == roomCode, state?.activeSeat == nil, approval == nil,
+           request.version == BrowserRequest.currentVersion, browserSockets[id] != nil {
+            browserApproval = id
+            approval = { [weak self] allowed in
+                if allowed { self?.receiveBrowser(request, from: id, approved: true) }
+                else { self?.browserSockets[id]?.yield(.reply(BrowserGameReply(requestID: request.id, error: .unauthorized))) }
+            }
+            pendingConnection = true
+            return
+        }
+        guard let socket = browserSockets[id], var current = host, var session = browser else { return }
+        do {
+            let result = try session.receive(request, on: id, now: Date(), host: &current, manualAdmission: approved)
+            browser = session
+            host = current
+            if let previous = result.displacedConnection, let old = browserSockets.removeValue(forKey: previous) {
+                old.yield(.closeSeat)
+                old.finish()
+            }
+            socket.yield(.reply(BrowserGameReply(requestID: request.id, token: result.token,
+                                                snapshot: session.snapshot(host: current, connection: id))))
+            publish()
+        } catch {
+            socket.yield(.reply(BrowserGameReply(requestID: request.id,
+                                                snapshot: session.snapshot(host: current, connection: id),
+                                                error: error as? BrowserSessionError ?? .rejected)))
+        }
+    }
+
     private func publish() {
         guard let host else { return }
-        connectedPlayers = Set(identities.values).union(host.publicState().members.filter { $0.isBot }.map { $0.id })
+        connectedPlayers = Set(identities.values)
+            .union(browser?.connectedPlayers ?? [])
+            .union(host.publicState().members.filter { $0.isBot }.map { $0.id })
+        for (connection, socket) in browserSockets {
+            if let snapshot = browser?.snapshot(host: host, connection: connection) {
+                socket.yield(.reply(BrowserGameReply(snapshot: snapshot)))
+            }
+        }
         let snapshot = host.publicState()
         state = snapshot
             if snapshot.presentingMove, presentation == nil {
