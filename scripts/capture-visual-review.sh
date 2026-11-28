@@ -42,7 +42,10 @@ if [[ "$DEVICE" == iphone ]]; then
       cd Web/Controller
       export JOKERS_NATIVE_FIXTURE="$(cat "$URL_FILE")"
       export JOKERS_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-      npm run test:e2e -- "$spec"
+      npm run test:e2e -- "$spec" || {
+        cp -R test-results ../../visual-review/browser-test-results
+        exit 1
+      }
     )
     xcrun simctl terminate "$UDID" "$BUNDLE"
   }
