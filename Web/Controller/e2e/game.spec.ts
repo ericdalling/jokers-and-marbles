@@ -74,7 +74,9 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   await a.getByRole("button", { name: "Ace of clubs · Marble 1 to track hole 9" }).click();
   await expect(b.getByText("Your turn")).toBeVisible();
   await expect(b.getByText("Marble 2 was sent to start.")).toBeVisible();
-  await b.reload();
-  await expect(b.getByRole("button", { name: "Joker" })).toBeVisible();
-  await expect(b.getByText("Your turn")).toBeVisible();
+  await b.close();
+  const recovered = await second.newPage();
+  await recovered.goto("/" + room);
+  await expect(recovered.getByRole("button", { name: "Joker" })).toBeVisible();
+  await expect(recovered.getByText("Your turn")).toBeVisible();
 });

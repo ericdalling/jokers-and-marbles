@@ -54,24 +54,24 @@ enum BrowserGameServer {
                             } catch { return }
                         }
                         group.addTask {
-                          do {
-                            var interval = ContinuousClock.now
-                            var messages = 0
-                            for try await message in inbound.messages(maxSize: 8192) {
-                                let now = ContinuousClock.now
-                                if interval.duration(to: now) >= .seconds(1) {
-                                    interval = now
-                                    messages = 0
+                            do {
+                                var interval = ContinuousClock.now
+                                var messages = 0
+                                for try await message in inbound.messages(maxSize: 8192) {
+                                    let now = ContinuousClock.now
+                                    if interval.duration(to: now) >= .seconds(1) {
+                                        interval = now
+                                        messages = 0
+                                    }
+                                    messages += 1
+                                    guard messages <= 24, case let .text(text) = message,
+                                          let request = try? JSONDecoder().decode(BrowserRequest.self, from: Data(text.utf8))
+                                    else { break }
+                                    await receive(connection, request)
                                 }
-                                messages += 1
-                                guard messages <= 24, case let .text(text) = message,
-                                      let request = try? JSONDecoder().decode(BrowserRequest.self, from: Data(text.utf8))
-                                else { break }
-                                await receive(connection, request)
+                            } catch {
+                                // Disconnect below after a transport or decoding error.
                             }
-                          } catch {
-                            // The stream is removed below after a transport or decoding error.
-                          }
                         }
                         _ = await group.next()
                         group.cancelAll()

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { decodeReply, makeRequest, type Action, type Card, type Move, type Position, type Snapshot, type Step } from "./wire";
 
+const storageKey = "jokers-seat";
+const roomKey = "jokers-room";
+
 const colors = ["Red", "Blue", "Green", "Yellow", "Purple", "Orange"];
 const ranks = ["", "Ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King"];
 
@@ -20,7 +23,7 @@ function stepName({ marble, destination }: Step) {
 const moveName = (move: Move) => move.steps.map(stepName).join(", then ") || "Discard and pass";
 
 export default function Gameplay({ code, ticket }: { code: string; ticket: string }) {
-  const [roomCode, setRoomCode] = useState(code);
+  const [roomCode, setRoomCode] = useState(() => code || localStorage.getItem(roomKey) || "");
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [online, setOnline] = useState(false);
   const [pending, setPending] = useState(false);
@@ -30,7 +33,6 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   const [color, setColor] = useState(0);
   const socket = useRef<WebSocket>(null);
   const pendingID = useRef<string | undefined>(undefined);
-  const storageKey = "jokers-seat";
 
   function send(action: Action) {
     if (socket.current?.readyState !== WebSocket.OPEN || pendingID.current) return;
@@ -45,7 +47,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
     let stopped = false;
     let timer: number;
     let retries = 0;
-    let token = window.sessionStorage.getItem(storageKey);
+    let token = window.localStorage.getItem(storageKey);
     function connect() {
       const url = new URL("/game", location.origin);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -66,7 +68,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           }
           if (reply.token) {
             token = reply.token;
-            window.sessionStorage.setItem(storageKey, token);
+            window.localStorage.setItem(storageKey, token);
           }
           if (reply.snapshot) {
             retries = 0;
@@ -76,7 +78,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           if (reply.error) {
             if (reply.error === "unauthorized" && token) {
               token = null;
-              window.sessionStorage.removeItem(storageKey);
+              window.localStorage.removeItem(storageKey);
               setSnapshot(undefined);
               setOnline(true);
             }
@@ -135,6 +137,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
     const fields = new FormData(event.currentTarget);
     const entered = String(fields.get("code"));
     setRoomCode(entered);
+    window.localStorage.setItem(roomKey, entered);
     send({ join: { code: entered, ticket: ticket || undefined, name: String(fields.get("name")), color } });
   }
 
