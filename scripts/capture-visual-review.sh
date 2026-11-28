@@ -25,6 +25,24 @@ xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration 
 APP=$(find /tmp/visual-build/Build/Products -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
+if [[ "$DEVICE" == iphone ]]; then
+  DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
+  URL_FILE="$DATA/Documents/browser-fixture-url.txt"
+  rm -f "$URL_FILE"
+  xcrun simctl launch "$UDID" "$BUNDLE" --browser-integration
+  for ((attempt=0; attempt<30; attempt++)); do
+    [[ -s "$URL_FILE" ]] && break
+    sleep 1
+  done
+  test -s "$URL_FILE"
+  (
+    cd Web/Controller
+    export JOKERS_NATIVE_FIXTURE="$(cat "$URL_FILE")"
+    export JOKERS_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    npm run test:e2e -- native.spec.ts
+  )
+  xcrun simctl terminate "$UDID" "$BUNDLE"
+fi
 for N in 3 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
   sleep 8

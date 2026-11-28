@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Gameplay from "./Gameplay";
 import { createRoot } from "react-dom/client";
 
 function Controller() {
@@ -50,4 +51,6 @@ function Controller() {
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing controller root");
 
-createRoot(root).render(<Controller />);
+const room = new URLSearchParams(location.search).get("room") ?? "";
+const ticket = new URLSearchParams(location.hash.slice(1)).get("ticket") ?? "";
+createRoot(root).render(location.port === "8766" || room ? <Gameplay code={room} ticket={ticket} /> : <Controller />);

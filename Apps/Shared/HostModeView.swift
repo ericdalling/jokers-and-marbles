@@ -5,10 +5,26 @@ import GameCore
 struct HostModeView: View {
     @StateObject private var host = HostCoordinator()
     @State private var confirmClose = false
-    @State private var showTransportProbe = false
     #if os(tvOS)
     @State private var choosingRules = false
     #endif
+    @State private var showTransportProbe = false
+    @State private var address = ""
+    @State private var listenForBrowsers = false
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var browserAddress: String? {
+        guard listenForBrowsers, scenePhase == .active else { return nil }
+        return address
+    }
+
+    private var validAddress: Bool {
+        let parts = address.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.allSatisfy {
+            guard let octet = UInt8($0) else { return false }
+            return String(octet) == $0
+        } && address != "0.0.0.0"
+    }
     let close: () -> Void
     private let colors: [Color] = [.red, .blue, .green, .yellow, .purple, .orange]
 
@@ -26,11 +42,18 @@ struct HostModeView: View {
                             .frame(height: max(220, geometry.size.height - 100))
 
                     } else {
-                        HStack(alignment: .top, spacing: 28) {
+                        let lobbyLayout = geometry.size.width < 620
+                            ? AnyLayout(VStackLayout(spacing: 16))
+                            : AnyLayout(HStackLayout(alignment: .top, spacing: 28))
+                        lobbyLayout {
                             VStack(spacing: 12) {
                                 Text("Join Game").font(.system(.title2, design: .serif))
                                 roomQRCode(size: 180, padding: 12)
-                                Text("Scan with your phone")
+                                Text(host.browserURL == nil ? "Scan with the native controller" : "Scan with your phone")
+                                if host.browserURL != nil {
+                                    Text("http://\(address):\(BrowserGameServer.port)").font(.caption)
+                                    Button("Refresh browser join code") { host.renewBrowserLink(address: address) }
+                                }
                                 Text(host.roomCode).font(.system(.headline, design: .monospaced))
                             }
                             Divider()
@@ -85,6 +108,14 @@ struct HostModeView: View {
                         }
                         #endif
                         if [4, 6].contains(state.members.count) { Button(state.individual ? "Switch to teams" : "Switch to individual") { host.configureTeams(state.individual) } }
+                        HStack {
+                            TextField("Host LAN IPv4 address", text: $address)
+                                .disabled(listenForBrowsers)
+                            Button(listenForBrowsers ? "Stop browser hosting" : "Enable browser hosting") {
+                                listenForBrowsers.toggle()
+                            }.disabled(!validAddress)
+                        }.frame(maxWidth: 480)
+                        Text("Browser hosting uses a trusted local network.").font(.caption)
                         Button("Browser transport test") { showTransportProbe = true }
                         Button("Start game") { host.start() }
                             .disabled(state.members.isEmpty || !state.members.allSatisfy { $0.ready && host.connectedPlayers.contains($0.id) })
@@ -114,6 +145,9 @@ struct HostModeView: View {
                         Text(host.roomCode).font(.system(.title2, design: .monospaced).bold())
                             .accessibilityLabel(host.roomCode.map(String.init).joined(separator: " "))
                         Text("Scan to reconnect").font(.caption)
+                        if host.browserURL != nil {
+                            Text("http://\(address):\(BrowserGameServer.port)").font(.caption)
+                        }
                     }
                 }
                 .modifier(PremiumPanel())
@@ -126,6 +160,7 @@ struct HostModeView: View {
         .background(GameBackdrop(artwork: host.state?.activeSeat == nil ? "host-background" : nil).ignoresSafeArea())
         .confirmationDialog("End this room for everyone?", isPresented: $confirmClose) {
             Button("End room", role: .destructive) {
+                listenForBrowsers = false
                 host.close()
                 #if os(tvOS)
                 host.open()
@@ -139,6 +174,10 @@ struct HostModeView: View {
         } message: { Text("Approve only when someone you know is joining your room.") }
         .sheet(isPresented: $showTransportProbe) { BrowserTransportProbeView() }
         .onAppear { if host.state == nil { host.open() } }
+        .task(id: browserAddress) {
+            if let browserAddress { await host.serveBrowsers(address: browserAddress) }
+            else { host.pauseBrowser() }
+        }
         .onDisappear { host.close() }
     }
 
@@ -156,7 +195,8 @@ struct HostModeView: View {
 
     private func qr(_ code: String) -> CGImage? {
         let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data("jokersmarbles://join?code=\(code)&secret=\(host.roomSecret)".utf8)
+        let link = host.browserURL?.absoluteString ?? "jokersmarbles://join?code=\(code)&secret=\(host.roomSecret)"
+        filter.message = Data(link.utf8)
         guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
         return CIContext().createCGImage(output, from: output.extent)
     }

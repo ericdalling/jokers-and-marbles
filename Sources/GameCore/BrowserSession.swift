@@ -7,7 +7,7 @@ public struct BrowserRequest: Codable, Sendable {
     public let action: Action
 
     public enum Action: Codable, Sendable {
-        case join(code: String, ticket: UUID, name: String, color: Int)
+        case join(code: String, ticket: UUID?, name: String, color: Int)
         case resume(token: UUID)
         case ready(revision: Int, value: Bool)
         case invite(revision: Int, recipient: UUID)
@@ -76,13 +76,13 @@ public struct BrowserSession: Sendable {
     }
 
     public mutating func receive(_ request: BrowserRequest, on connection: UUID,
-                                 now: Date, host: inout HostSession) throws -> Outcome {
+                                 now: Date, host: inout HostSession, manualAdmission: Bool = false) throws -> Outcome {
         guard request.version == BrowserRequest.currentVersion else { throw BrowserSessionError.versionMismatch }
         do {
             switch request.action {
             case let .join(roomCode, presentedTicket, name, color):
                 guard tokensByConnection[connection] == nil, roomCode == code,
-                      presentedTicket == ticket, now < ticketExpires else { throw BrowserSessionError.unauthorized }
+                      (presentedTicket == ticket && now < ticketExpires) || (presentedTicket == nil && manualAdmission) else { throw BrowserSessionError.unauthorized }
                 let player = UUID(), token = UUID()
                 try host.join(id: player, name: name, color: color)
                 seats[token] = Seat(player: player, expires: now.addingTimeInterval(86_400), connection: connection)
