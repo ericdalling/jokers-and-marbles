@@ -30,12 +30,12 @@ enum BrowserTransportProbe {
         let origin = "http://\(address):\(port)"
         let admission = Admission(credential: credential)
         let router = Router()
-        router.addMiddleware(FileMiddleware(bundle.path, searchForIndexHtml: true))
+        router.addMiddleware { FileMiddleware(bundle.path, searchForIndexHtml: true) }
         let server = Application(
             router: router,
             server: .http1WebSocketUpgrade { request, _, _ in
                 guard request.path == "/probe", request.headerFields[.origin] == origin,
-                      (request.authority ?? request.headerFields[.host]) == "\(address):\(port)" else {
+                      request.authority == "\(address):\(port)" else {
                     return .dontUpgrade
                 }
                 return .upgrade([:]) { inbound, outbound, _ in
