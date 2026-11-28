@@ -46,7 +46,7 @@ if [[ "$DEVICE" == iphone ]]; then
     )
     xcrun simctl terminate "$UDID" "$BUNDLE"
   }
-  run_browser_fixture "^e2e/native.spec.ts$"
+  run_browser_fixture "/native[.]spec[.]ts$"
   JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats
   JOKERS_FIXTURE_RULES=voorhees run_browser_fixture six-native.spec.ts --six-browser-seats --voorhees
 fi
