@@ -16,6 +16,6 @@ import SwiftUI
     }
     @ViewBuilder private var normalView: some View {
             if hosting { HostModeView { hosting = false } }
-            else { ControllerLobbyView(hostMode: UIDevice.current.userInterfaceIdiom == .pad ? { hosting = true } : nil) }
+            else { ControllerLobbyView(hostMode: { hosting = true }) }
     }
 }
