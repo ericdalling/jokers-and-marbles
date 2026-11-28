@@ -10,6 +10,20 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: Web/Controller/package-lock.json
+      - name: Build browser controller
+        working-directory: Web/Controller
+        run: npm ci && npm run build
+      - run: npm test
+        working-directory: Web/Controller
   test:
     runs-on: macos-15
     steps:
@@ -28,6 +42,14 @@ jobs:
             destination: generic/platform=tvOS Simulator
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: Web/Controller/package-lock.json
+      - name: Build browser controller
+        working-directory: Web/Controller
+        run: npm ci && npm run build
       - run: brew install xcodegen
       - name: Generate app branding assets
         run: |
@@ -45,6 +67,7 @@ jobs:
           mkdir -p dist
           APP=$(find build/Build/Products -maxdepth 2 -name "$SCHEME.app" -print -quit)
           test -n "$APP"
+          test -s "$APP/BrowserController/index.html"
           ditto -c -k --keepParent "$APP" "dist/$SCHEME.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -53,7 +76,7 @@ jobs:
           if-no-files-found: error
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, build]
+    needs: [test, build, web]
     runs-on: ubuntu-latest
     permissions:
       contents: write
