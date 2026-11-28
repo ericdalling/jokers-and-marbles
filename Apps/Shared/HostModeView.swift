@@ -5,6 +5,7 @@ import GameCore
 struct HostModeView: View {
     @StateObject private var host = HostCoordinator()
     @State private var confirmClose = false
+    @State private var showTransportProbe = false
     let close: () -> Void
     private let colors: [Color] = [.red, .blue, .green, .yellow, .purple, .orange]
 
@@ -65,6 +66,7 @@ struct HostModeView: View {
                         }.padding(20).modifier(PremiumPanel())
                         Text(state.members.isEmpty ? "Waiting for players to join" : state.members.allSatisfy { $0.ready && host.connectedPlayers.contains($0.id) } ? "Ready to start" : "Waiting for players to be ready")
                         if [4, 6].contains(state.members.count) { Button(state.individual ? "Switch to teams" : "Switch to individual") { host.configureTeams(state.individual) } }
+                        Button("Browser transport test") { showTransportProbe = true }
                         Button("Start game") { host.start() }
                             .disabled(state.members.isEmpty || !state.members.allSatisfy { $0.ready && host.connectedPlayers.contains($0.id) })
                     }
@@ -116,6 +118,7 @@ struct HostModeView: View {
             Button("Allow") { host.approveConnection(true) }
             Button("Deny", role: .cancel) { host.approveConnection(false) }
         } message: { Text("Approve only when someone you know is joining your room.") }
+        .sheet(isPresented: $showTransportProbe) { BrowserTransportProbeView() }
         .onAppear { if host.state == nil { host.open() } }
         .onDisappear { host.close() }
     }
