@@ -42,6 +42,14 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: Web/Controller/package-lock.json
+      - name: Build browser controller
+        working-directory: Web/Controller
+        run: npm ci && npm run build
       - name: Generate assets and project
         run: |
           brew install xcodegen

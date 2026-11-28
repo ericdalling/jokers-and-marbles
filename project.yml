@@ -19,6 +19,15 @@ targets:
           mkdir -p "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
           cp "$SRCROOT/Assets/Approved/Materials/"*.jpg "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
           cp "$SRCROOT/Assets/Approved/Models/master-piece.glb" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+      - name: Bundle browser controller
+        script: |
+          set -eu
+          WEB_DIST="$SRCROOT/Web/Controller/dist"
+          test -s "$WEB_DIST/index.html" || { echo "error: Run npm ci and npm run build in Web/Controller"; exit 1; }
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/BrowserController"
+          mkdir -p "$DEST"
+          rsync -a --delete "$WEB_DIST/" "$DEST/"
+        basedOnDependencyAnalysis: false
         basedOnDependencyAnalysis: false
     dependencies:
       - package: GameCore
@@ -56,6 +65,15 @@ targets:
           mkdir -p "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
           cp "$SRCROOT/Assets/Approved/Materials/"*.jpg "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
           cp "$SRCROOT/Assets/Approved/Models/master-piece.glb" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+      - name: Bundle browser controller
+        script: |
+          set -eu
+          WEB_DIST="$SRCROOT/Web/Controller/dist"
+          test -s "$WEB_DIST/index.html" || { echo "error: Run npm ci and npm run build in Web/Controller"; exit 1; }
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/BrowserController"
+          mkdir -p "$DEST"
+          rsync -a --delete "$WEB_DIST/" "$DEST/"
+        basedOnDependencyAnalysis: false
         basedOnDependencyAnalysis: false
     dependencies:
       - package: GameCore
