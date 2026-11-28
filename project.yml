@@ -6,6 +6,12 @@ options:
 packages:
   GameCore:
     path: .
+  Hummingbird:
+    url: https://github.com/hummingbird-project/hummingbird.git
+    exactVersion: 2.29.0
+  HummingbirdWebSocket:
+    url: https://github.com/hummingbird-project/hummingbird-websocket.git
+    exactVersion: 2.8.1
 targets:
   JokersController:
     type: application
@@ -32,6 +38,10 @@ targets:
     dependencies:
       - package: GameCore
         product: GameCore
+      - package: Hummingbird
+        product: Hummingbird
+      - package: HummingbirdWebSocket
+        product: HummingbirdWebSocket
     info:
       path: Config/Controller-Info.plist
       properties:
@@ -78,6 +88,10 @@ targets:
     dependencies:
       - package: GameCore
         product: GameCore
+      - package: Hummingbird
+        product: Hummingbird
+      - package: HummingbirdWebSocket
+        product: HummingbirdWebSocket
     info:
       path: Config/TV-Info.plist
       properties:
