@@ -28,20 +28,27 @@ xcrun simctl install "$UDID" "$APP"
 if [[ "$DEVICE" == iphone ]]; then
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   URL_FILE="$DATA/Documents/browser-fixture-url.txt"
-  rm -f "$URL_FILE"
-  xcrun simctl launch "$UDID" "$BUNDLE" --browser-integration
-  for ((attempt=0; attempt<30; attempt++)); do
-    [[ -s "$URL_FILE" ]] && break
-    sleep 1
-  done
-  test -s "$URL_FILE"
-  (
-    cd Web/Controller
-    export JOKERS_NATIVE_FIXTURE="$(cat "$URL_FILE")"
-    export JOKERS_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    npm run test:e2e -- native.spec.ts
-  )
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  run_browser_fixture() {
+    local spec="$1"
+    shift
+    rm -f "$URL_FILE"
+    xcrun simctl launch "$UDID" "$BUNDLE" --browser-integration "$@"
+    for ((attempt=0; attempt<30; attempt++)); do
+      [[ -s "$URL_FILE" ]] && break
+      sleep 1
+    done
+    test -s "$URL_FILE"
+    (
+      cd Web/Controller
+      export JOKERS_NATIVE_FIXTURE="$(cat "$URL_FILE")"
+      export JOKERS_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      npm run test:e2e -- "$spec"
+    )
+    xcrun simctl terminate "$UDID" "$BUNDLE"
+  }
+  run_browser_fixture "^e2e/native.spec.ts$"
+  JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats
+  JOKERS_FIXTURE_RULES=voorhees run_browser_fixture six-native.spec.ts --six-browser-seats --voorhees
 fi
 for N in 3 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"

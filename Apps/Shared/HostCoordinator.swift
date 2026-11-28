@@ -21,7 +21,7 @@ final class HostCoordinator: ObservableObject {
     @Published private(set) var browserURL: URL?
     private var browser: BrowserSession?
     #if DEBUG && targetEnvironment(simulator)
-    var browserSimulatorTest = false
+    var browserSimulatorSeats: Int?
     #endif
     private var browserSockets: [UUID: AsyncStream<BrowserGameOutput>.Continuation] = [:]
     private var host: HostSession?
@@ -153,7 +153,7 @@ final class HostCoordinator: ObservableObject {
         guard let ticket = browser?.ticket else { return }
         browserURL = URL(string: "http://\(address):\(BrowserGameServer.port)/?room=\(roomCode)#ticket=\(ticket.uuidString)")
         #if DEBUG && targetEnvironment(simulator)
-        if browserSimulatorTest, let url = browserURL,
+        if browserSimulatorSeats != nil, let url = browserURL,
            let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? url.absoluteString.write(to: directory.appendingPathComponent("browser-fixture-url.txt"),
                                           atomically: true, encoding: .utf8)
@@ -208,6 +208,9 @@ final class HostCoordinator: ObservableObject {
         do {
             let result = try session.receive(request, on: id, now: Date(), host: &current, manualAdmission: approved)
             browser = session
+            #if DEBUG && targetEnvironment(simulator)
+            if let seats = browserSimulatorSeats, seats > 1 { current.finishPresentation() }
+            #endif
             host = current
             if let previous = result.displacedConnection, let old = browserSockets.removeValue(forKey: previous) {
                 old.yield(.closeSeat)
@@ -217,8 +220,8 @@ final class HostCoordinator: ObservableObject {
                                                 snapshot: session.snapshot(host: current, connection: id))))
             publish()
             #if DEBUG && targetEnvironment(simulator)
-            if browserSimulatorTest, current.publicState().activeSeat == nil,
-               current.publicState().members.count == 1, current.publicState().members[0].ready {
+            if let seats = browserSimulatorSeats, current.publicState().activeSeat == nil,
+               current.publicState().members.count == seats, current.publicState().members.allSatisfy(\.ready) {
                 start(seed: 42)
             }
             #endif
