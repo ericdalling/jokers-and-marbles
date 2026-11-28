@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { decodeReply, makeRequest, type Action, type Card, type Move, type Snapshot, type Step } from "./wire";
+import { decodeReply, makeRequest, type Action, type Card, type Move, type Position, type Snapshot, type Step } from "./wire";
 
 const colors = ["Red", "Blue", "Green", "Yellow", "Purple", "Orange"];
 const ranks = ["", "Ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King"];
@@ -8,10 +8,13 @@ function cardName(card: Card) {
   return "joker" in card ? "Joker" : `${ranks[card.standard.rank]} of ${card.standard.suit}`;
 }
 
+function holeName(position: Position) {
+  return "home" in position ? `safe base ${position.home._0 + 1}` :
+    "track" in position ? `track hole ${position.track._0 + 1}` : "start";
+}
+
 function stepName({ marble, destination }: Step) {
-  const hole = "home" in destination ? `safe base ${destination.home._0 + 1}` :
-    "track" in destination ? `track hole ${destination.track._0 + 1}` : "start";
-  return `Marble ${marble + 1} to ${hole}`;
+  return `Marble ${marble + 1} to ${holeName(destination)}`;
 }
 
 const moveName = (move: Move) => move.steps.map(stepName).join(", then ") || "Discard and pass";
@@ -115,6 +118,14 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   const locked = !online || pending;
   const revision = snapshot?.room.revision ?? 0;
   const plays = snapshot?.personal.legalPlays ?? [];
+  const lastMove = snapshot?.room.lastMove;
+  const moved = new Set(lastMove?.steps.map(step => step.marble));
+  const bumped = lastMove?.before.flatMap((previous, index) => {
+    const current = snapshot?.room.marbles[index];
+    return current && "track" in previous.position && !moved.has(index) &&
+      JSON.stringify(previous.position) !== JSON.stringify(current.position)
+      ? [`Marble ${index + 1} was sent to ${holeName(current.position)}.`] : [];
+  }) ?? [];
   const marbles = [...new Set(plays.flatMap(move => move.steps.map(step => step.marble)))];
   const choices = plays.filter(move => (card === undefined || move.cardIndex === card) &&
     (marble === undefined || move.steps.some(step => step.marble === marble)));
@@ -178,6 +189,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
                 snapshot.room.activeSeat === snapshot.personal.seat ? "Your turn" :
                 `${snapshot.room.members.find(member => member.id === snapshot.room.seats[snapshot.room.activeSeat!])?.name ?? "Another player"}’s turn`
               }</p>
+              {lastMove && <p>Last play: {lastMove.steps.map(stepName).join(", then ") || "Discard and pass"}</p>}
+              {bumped.length > 0 && <p aria-live="polite">{bumped.join(" ")}</p>}
               <h3>Your hand</h3>
               {snapshot.personal.hand.map((playingCard, index) => (
                 <button key={index} aria-pressed={card === index}
@@ -186,7 +199,9 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
               ))}
               {marbles.length > 0 && <h3>Choose a marble</h3>}
               {marbles.map(index => <button key={index} aria-pressed={marble === index}
-                onClick={() => setMarble(marble === index ? undefined : index)}>Marble {index + 1}</button>)}
+                onClick={() => setMarble(marble === index ? undefined : index)}>
+                Marble {index + 1}{snapshot.room.marbles[index] ? ` · ${holeName(snapshot.room.marbles[index].position)}` : ""}
+              </button>)}
               {(card !== undefined || marble !== undefined) && <ul>{choices.map(move => (
                 <li key={JSON.stringify(move)}>
                   <button onClick={() => send({ play: { revision, move } })}>

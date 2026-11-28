@@ -4,7 +4,9 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator)
-            if VisualReviewFixture.requested {
+            if CommandLine.arguments.contains("--browser-integration") {
+                BrowserGameSimulatorFixture()
+            } else if VisualReviewFixture.requested {
                 if let fixture = try? VisualReviewFixture.make(), let personal = try? fixture.host.privateState(for: fixture.player) {
                     GameplayControllerView(state: fixture.host.publicState(), personal: personal, player: fixture.player) { _ in }
                 } else { Text("Visual fixture failed") }
@@ -16,6 +18,6 @@ import SwiftUI
     }
     @ViewBuilder private var normalView: some View {
             if hosting { HostModeView { hosting = false } }
-            else { ControllerLobbyView(hostMode: UIDevice.current.userInterfaceIdiom == .pad ? { hosting = true } : nil) }
+            else { ControllerLobbyView(hostMode: { hosting = true }) }
     }
 }

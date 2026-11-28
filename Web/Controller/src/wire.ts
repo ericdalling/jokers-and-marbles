@@ -1,5 +1,6 @@
 export type Position = { start: Record<string, never> } | { track: { _0: number } } | { home: { _0: number } };
 export type Step = { marble: number; destination: Position };
+export type Marble = { seat: number; number: number; position: Position };
 export type Move = { cardIndex: number; steps: Step[] };
 export type Card = { joker: Record<string, never> } | { standard: { rank: number; suit: string } };
 export type Member = { id: string; name: string; color: number; ready: boolean; partner?: string; isBot: boolean };
@@ -14,6 +15,8 @@ export type Snapshot = {
     activeSeat?: number;
     winner?: number;
     presentingMove: boolean;
+    marbles: Marble[];
+    lastMove?: { seat: number; steps: Step[]; before: Marble[]; routes: Position[][] };
   };
   player: string;
   personal: { seat?: number; hand: Card[]; legalPlays: Move[] };
@@ -54,7 +57,7 @@ export function decodeReply(text: unknown): Reply {
   if (reply.snapshot) {
     const { room, player, personal } = reply.snapshot;
     if (!Number.isInteger(room?.revision) || !Array.isArray(room.members) ||
-        !Array.isArray(room.seats) || !Array.isArray(room.invitations) ||
+        !Array.isArray(room.seats) || !Array.isArray(room.marbles) || !Array.isArray(room.invitations) ||
         typeof player !== "string" || !Array.isArray(personal?.hand) ||
         !Array.isArray(personal.legalPlays)) throw new Error("Invalid game snapshot");
   }

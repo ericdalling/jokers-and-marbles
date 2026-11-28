@@ -20,6 +20,9 @@ final class HostCoordinator: ObservableObject {
     }
     @Published private(set) var browserURL: URL?
     private var browser: BrowserSession?
+    #if DEBUG && targetEnvironment(simulator)
+    var browserSimulatorTest = false
+    #endif
     private var browserSockets: [UUID: AsyncStream<BrowserGameOutput>.Continuation] = [:]
     private var host: HostSession?
     private var presentation: DispatchWorkItem?
@@ -70,10 +73,10 @@ final class HostCoordinator: ObservableObject {
         do { try host?.configureTeams(enabled); publish() } catch { self.error = String(describing: error) }
     }
 
-    func start() {
+    func start(seed: UInt64 = UInt64.random(in: 0...UInt64.max)) {
         do {
             guard let host, host.publicState().members.allSatisfy({ connectedPlayers.contains($0.id) }) else { throw HostSessionError.notReady }
-            try self.host?.start(seed: UInt64.random(in: 0...UInt64.max))
+            try self.host?.start(seed: seed)
             publish()
         } catch { self.error = String(describing: error) }
     }
@@ -149,6 +152,13 @@ final class HostCoordinator: ObservableObject {
         browser?.renewAdmission(now: Date())
         guard let ticket = browser?.ticket else { return }
         browserURL = URL(string: "http://\(address):\(BrowserGameServer.port)/?room=\(roomCode)#ticket=\(ticket.uuidString)")
+        #if DEBUG && targetEnvironment(simulator)
+        if browserSimulatorTest, let url = browserURL,
+           let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            try? url.absoluteString.write(to: directory.appendingPathComponent("browser-fixture-url.txt"),
+                                          atomically: true, encoding: .utf8)
+        }
+        #endif
     }
 
     func pauseBrowser() {
@@ -206,6 +216,12 @@ final class HostCoordinator: ObservableObject {
             socket.yield(.reply(BrowserGameReply(requestID: request.id, token: result.token,
                                                 snapshot: session.snapshot(host: current, connection: id))))
             publish()
+            #if DEBUG && targetEnvironment(simulator)
+            if browserSimulatorTest, current.publicState().activeSeat == nil,
+               current.publicState().members.count == 1, current.publicState().members[0].ready {
+                start(seed: 42)
+            }
+            #endif
         } catch {
             socket.yield(.reply(BrowserGameReply(requestID: request.id,
                                                 snapshot: session.snapshot(host: current, connection: id),

@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import type { Action, Card, Move, Snapshot } from "../src/wire";
+import type { Action, Card, Marble, Move, Snapshot } from "../src/wire";
 
 test("join, play a host-supplied capture, and resume the same private hand", async ({ browser }) => {
+  test.skip(!!process.env.JOKERS_NATIVE_FIXTURE, "Uses a simulated socket host");
   const first = await browser.newContext();
   const second = await browser.newContext();
   const room = "?room=123456#ticket=00000000-0000-4000-8000-000000000000";
@@ -9,6 +10,14 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   const members = [
     { id: "one", name: "One", color: 0, ready: true, isBot: false },
     { id: "two", name: "Two", color: 1, ready: true, isBot: false },
+  ];
+  const before: Marble[] = [
+    { seat: 0, number: 0, position: { track: { _0: 7 } } },
+    { seat: 1, number: 0, position: { track: { _0: 8 } } },
+  ];
+  const after: Marble[] = [
+    { seat: 0, number: 0, position: { track: { _0: 8 } } },
+    { seat: 1, number: 0, position: { start: {} } },
   ];
   const hands: Card[] = [{ standard: { rank: 1, suit: "clubs" } }, { joker: {} }];
   let revision = 7;
@@ -18,7 +27,9 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   function snapshot(seat: number): Snapshot {
     return {
       room: { ruleset: "classic", revision, individual: true, members, invitations: [],
-        seats: ["one", "two"], activeSeat, presentingMove: false },
+        seats: ["one", "two"], activeSeat, presentingMove: false,
+        marbles: activeSeat === 0 ? before : after,
+        lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [] } },
       player: members[seat].id,
       personal: { seat, hand: [hands[seat]], legalPlays: activeSeat === seat && seat === 0 ? [move] : [] },
     };
@@ -59,9 +70,10 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   }
   await expect(a.getByRole("button", { name: "Joker" })).toHaveCount(0);
   await expect(b.getByRole("button", { name: "Ace of clubs" })).toHaveCount(0);
-  await a.getByRole("button", { name: "Marble 1", exact: true }).click();
+  await a.getByRole("button", { name: "Marble 1 · track hole 8", exact: true }).click();
   await a.getByRole("button", { name: "Ace of clubs · Marble 1 to track hole 9" }).click();
   await expect(b.getByText("Your turn")).toBeVisible();
+  await expect(b.getByText("Marble 2 was sent to start.")).toBeVisible();
   await b.reload();
   await expect(b.getByRole("button", { name: "Joker" })).toBeVisible();
   await expect(b.getByText("Your turn")).toBeVisible();

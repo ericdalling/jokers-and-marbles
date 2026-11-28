@@ -42,7 +42,10 @@ struct HostModeView: View {
                             .frame(height: max(220, geometry.size.height - 100))
 
                     } else {
-                        HStack(alignment: .top, spacing: 28) {
+                        let lobbyLayout = geometry.size.width < 620
+                            ? AnyLayout(VStackLayout(spacing: 16))
+                            : AnyLayout(HStackLayout(alignment: .top, spacing: 28))
+                        lobbyLayout {
                             VStack(spacing: 12) {
                                 Text("Join Game").font(.system(.title2, design: .serif))
                                 roomQRCode(size: 180, padding: 12)
