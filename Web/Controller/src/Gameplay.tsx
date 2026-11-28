@@ -169,9 +169,11 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
             </>
           ) : (
             <>
-              <p>{snapshot.room.winner !== undefined ? `Winner: ${snapshot.room.members.find(
-                member => member.id === snapshot.room.seats[snapshot.room.winner!]
-              )?.name ?? `team ${snapshot.room.winner + 1}`}` :
+              <p>{snapshot.room.winner !== undefined ? snapshot.room.individual ?
+                `Winner: ${snapshot.room.members.find(
+                  member => member.id === snapshot.room.seats[snapshot.room.winner!]
+                )?.name ?? `player ${snapshot.room.winner + 1}`}` :
+                `Winning team: ${snapshot.room.winner + 1}` :
                 snapshot.room.presentingMove ? "Marbles moving on the host board" :
                 snapshot.room.activeSeat === snapshot.personal.seat ? "Your turn" :
                 `${snapshot.room.members.find(member => member.id === snapshot.room.seats[snapshot.room.activeSeat!])?.name ?? "Another player"}’s turn`

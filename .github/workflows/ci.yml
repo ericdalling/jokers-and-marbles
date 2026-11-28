@@ -24,6 +24,10 @@ jobs:
         run: npm ci && npm run build
       - run: npm test
         working-directory: Web/Controller
+      - run: npx playwright install --with-deps chromium
+        working-directory: Web/Controller
+      - run: npm run test:e2e
+        working-directory: Web/Controller
   test:
     runs-on: macos-15
     steps:
