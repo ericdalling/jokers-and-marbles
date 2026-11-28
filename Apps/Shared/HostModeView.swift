@@ -1,4 +1,5 @@
 import SwiftUI
+import Darwin
 import CoreImage.CIFilterBuiltins
 import GameCore
 
@@ -9,13 +10,16 @@ struct HostModeView: View {
     @State private var choosingRules = false
     #endif
     @State private var showTransportProbe = false
+    @State private var showNetworkSettings = false
     @State private var address = ""
-    @State private var listenForBrowsers = false
+    @State private var listenForBrowsers = true
+    @State private var automaticAddress: String?
+    @State private var manualOverride = false
     @Environment(\.scenePhase) private var scenePhase
 
     private var browserAddress: String? {
-        guard listenForBrowsers, scenePhase == .active else { return nil }
-        return address
+        guard listenForBrowsers, scenePhase == .active, host.state != nil else { return nil }
+        return manualOverride ? (validAddress ? address : nil) : automaticAddress
     }
 
     private var validAddress: Bool {
@@ -51,8 +55,8 @@ struct HostModeView: View {
                                 roomQRCode(size: 180, padding: 12)
                                 Text(host.browserURL == nil ? "Scan with the native controller" : "Scan with your phone")
                                 if host.browserURL != nil {
-                                    Text("http://\(address):\(BrowserGameServer.port)").font(.caption)
-                                    Button("Refresh browser join code") { host.renewBrowserLink(address: address) }
+                                    Text("http://\(browserAddress ?? ""):\(BrowserGameServer.port)").font(.caption)
+                                    Button("Refresh browser join code") { if let browserAddress { host.renewBrowserLink(address: browserAddress) } }
                                 }
                                 Text(host.roomCode).font(.system(.headline, design: .monospaced))
                             }
@@ -108,15 +112,10 @@ struct HostModeView: View {
                         }
                         #endif
                         if [4, 6].contains(state.members.count) { Button(state.individual ? "Switch to teams" : "Switch to individual") { host.configureTeams(state.individual) } }
-                        HStack {
-                            TextField("Host LAN IPv4 address", text: $address)
-                                .disabled(listenForBrowsers)
-                            Button(listenForBrowsers ? "Stop browser hosting" : "Enable browser hosting") {
-                                listenForBrowsers.toggle()
-                            }.disabled(!validAddress)
-                        }.frame(maxWidth: 480)
-                        Text("Browser hosting uses a trusted local network.").font(.caption)
-                        Button("Browser transport test") { showTransportProbe = true }
+                        if automaticAddress == nil && !manualOverride {
+                            Text("Connect to Wi-Fi or Ethernet to enable browser joining.").font(.caption)
+                        }
+                        Button("Network troubleshooting") { showNetworkSettings = true }
                         Button("Start game") { host.start() }
                             .disabled(state.members.isEmpty || !state.members.allSatisfy { $0.ready && host.connectedPlayers.contains($0.id) })
                     }
@@ -146,7 +145,7 @@ struct HostModeView: View {
                             .accessibilityLabel(host.roomCode.map(String.init).joined(separator: " "))
                         Text("Scan to reconnect").font(.caption)
                         if host.browserURL != nil {
-                            Text("http://\(address):\(BrowserGameServer.port)").font(.caption)
+                            Text("http://\(browserAddress ?? ""):\(BrowserGameServer.port)").font(.caption)
                         }
                     }
                 }
@@ -160,7 +159,8 @@ struct HostModeView: View {
         .background(GameBackdrop(artwork: host.state?.activeSeat == nil ? "host-background" : nil).ignoresSafeArea())
         .confirmationDialog("End this room for everyone?", isPresented: $confirmClose) {
             Button("End room", role: .destructive) {
-                listenForBrowsers = false
+                manualOverride = false
+                listenForBrowsers = true
                 host.close()
                 #if os(tvOS)
                 host.open()
@@ -172,13 +172,55 @@ struct HostModeView: View {
             Button("Allow") { host.approveConnection(true) }
             Button("Deny", role: .cancel) { host.approveConnection(false) }
         } message: { Text("Approve only when someone you know is joining your room.") }
+        .sheet(isPresented: $showNetworkSettings) {
+            VStack(spacing: 16) {
+                Text("Network troubleshooting").font(.headline)
+                Toggle("Manual IPv4 address", isOn: $manualOverride)
+                if manualOverride {
+                    TextField("Host LAN IPv4 address", text: $address)
+                }
+                Toggle("Browser hosting", isOn: $listenForBrowsers)
+                Button("Done") { showNetworkSettings = false }
+            }.padding()
+        }
         .sheet(isPresented: $showTransportProbe) { BrowserTransportProbeView() }
         .onAppear { if host.state == nil { host.open() } }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                automaticAddress = Self.localIPv4()
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            }
+        }
         .task(id: browserAddress) {
             if let browserAddress { await host.serveBrowsers(address: browserAddress) }
             else { host.pauseBrowser() }
         }
         .onDisappear { host.close() }
+    }
+
+    private static func localIPv4() -> String? {
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let head else { return nil }
+        defer { freeifaddrs(head) }
+        var cursor: UnsafeMutablePointer<ifaddrs>? = head
+        var candidates: [(String, String)] = []
+        while let entry = cursor {
+            cursor = entry.pointee.ifa_next
+            let item = entry.pointee
+            guard let socket = item.ifa_addr, socket.pointee.sa_family == UInt8(AF_INET),
+                  item.ifa_flags & UInt32(IFF_UP | IFF_RUNNING) == UInt32(IFF_UP | IFF_RUNNING),
+                  item.ifa_flags & UInt32(IFF_LOOPBACK) == 0 else { continue }
+            let name = String(cString: item.ifa_name)
+            guard name.hasPrefix("en") else { continue }
+            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(socket, socklen_t(socket.pointee.sa_len), &buffer,
+                              socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let address = String(cString: buffer)
+            guard !address.hasPrefix("169.254."), address != "0.0.0.0" else { continue }
+            candidates.append((name, address))
+        }
+        return candidates.sorted { $0.0 == $1.0 ? $0.1 < $1.1 : $0.0 < $1.0 }.first?.1
     }
 
     @ViewBuilder
