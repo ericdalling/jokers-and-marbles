@@ -31,27 +31,35 @@ if [[ "$DEVICE" == iphone ]]; then
   run_browser_fixture() {
     local spec="$1"
     shift
-    rm -f "$URL_FILE"
-    xcrun simctl launch "$UDID" "$BUNDLE" --browser-integration "$@"
+    rm -f "$URL_FILE" || return 1
+    xcrun simctl launch "$UDID" "$BUNDLE" --browser-integration "$@" || return 1
     for ((attempt=0; attempt<30; attempt++)); do
       [[ -s "$URL_FILE" ]] && break
       sleep 1
     done
-    test -s "$URL_FILE"
-    (
-      cd Web/Controller
-      export JOKERS_NATIVE_FIXTURE="$(cat "$URL_FILE")"
-      export JOKERS_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-      npm run test:e2e -- "$spec" || {
-        cp -R test-results ../../visual-review/browser-test-results
-        exit 1
-      }
-    )
-    xcrun simctl terminate "$UDID" "$BUNDLE"
+    local result=0
+    if [[ -s "$URL_FILE" ]]; then
+      (
+        cd Web/Controller
+        export JOKERS_NATIVE_FIXTURE="$(cat "$URL_FILE")"
+        export JOKERS_TEST_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        npm run test:e2e -- "$spec" || {
+          cp -R test-results "../../visual-review/browser-test-results-${JOKERS_FIXTURE_RULES:-smoke}"
+          exit 1
+        }
+      ) || result=1
+    else
+      echo "Browser simulator fixture did not publish a join URL" >&2
+      result=1
+    fi
+    xcrun simctl terminate "$UDID" "$BUNDLE" || result=1
+    return "$result"
   }
-  run_browser_fixture "/native[.]spec[.]ts$"
-  JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats
-  JOKERS_FIXTURE_RULES=voorhees run_browser_fixture six-native.spec.ts --six-browser-seats --voorhees
+  browser_result=0
+  run_browser_fixture "/native[.]spec[.]ts$" || browser_result=1
+  JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats || browser_result=1
+  JOKERS_FIXTURE_RULES=voorhees run_browser_fixture six-native.spec.ts --six-browser-seats --voorhees || browser_result=1
+  test "$browser_result" -eq 0
 fi
 for N in 3 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
