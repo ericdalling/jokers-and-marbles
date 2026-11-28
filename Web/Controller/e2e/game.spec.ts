@@ -29,7 +29,7 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
       room: { ruleset: "classic", revision, individual: true, members, invitations: [],
         seats: ["one", "two"], activeSeat, presentingMove: false,
         marbles: activeSeat === 0 ? before : after,
-        lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [] } },
+        lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [[{ track: { _0: 7 } }, { track: { _0: 8 } }]] } },
       player: members[seat].id,
       personal: { seat, hand: [hands[seat]], legalPlays: activeSeat === seat && seat === 0 ? [move] : [] },
     };
@@ -74,6 +74,10 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   await a.getByRole("button", { name: "Ace of clubs · Marble 1 to track hole 9" }).click();
   await expect(b.getByText("Your turn")).toBeVisible();
   await expect(b.getByText("Marble 2 was sent to start.")).toBeVisible();
+  await b.getByText("Last move route", { exact: true }).click();
+  await expect(b.getByText("track hole 8 → track hole 9", { exact: true })).toBeVisible();
+  await b.getByText("Marble positions", { exact: true }).click();
+  await expect(b.getByText("Marble 2 · start", { exact: true })).toBeVisible();
   await b.close();
   const recovered = await second.newPage();
   await recovered.goto("/" + room);

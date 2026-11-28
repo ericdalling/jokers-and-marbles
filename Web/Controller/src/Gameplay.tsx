@@ -193,6 +193,16 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
                 `${snapshot.room.members.find(member => member.id === snapshot.room.seats[snapshot.room.activeSeat!])?.name ?? "Another player"}’s turn`
               }</p>
               {lastMove && <p>Last play: {lastMove.steps.map(stepName).join(", then ") || "Discard and pass"}</p>}
+              {lastMove?.routes.some(route => route.length > 1) && (
+                <details>
+                  <summary>Last move route</summary>
+                  <ol>
+                    {lastMove.routes.map((route, index) => (
+                      <li key={index}>{route.map(holeName).join(" → ")}</li>
+                    ))}
+                  </ol>
+                </details>
+              )}
               {bumped.length > 0 && <p aria-live="polite">{bumped.join(" ")}</p>}
               <h3>Your hand</h3>
               {snapshot.personal.hand.map((playingCard, index) => (
@@ -200,11 +210,29 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
                   disabled={!plays.some(move => move.cardIndex === index)}
                   onClick={() => setCard(card === index ? undefined : index)}>{cardName(playingCard)}</button>
               ))}
-              {marbles.length > 0 && <h3>Choose a marble</h3>}
-              {marbles.map(index => <button key={index} aria-pressed={marble === index}
-                onClick={() => setMarble(marble === index ? undefined : index)}>
-                Marble {index + 1}{snapshot.room.marbles[index] ? ` · ${holeName(snapshot.room.marbles[index].position)}` : ""}
-              </button>)}
+              <details open={marbles.length > 0 ? true : undefined}>
+                <summary>Marble positions</summary>
+                <ul>
+                  {snapshot.room.seats.map((id, seat) => {
+                    const name = snapshot.room.members.find(member => member.id === id)?.name ?? `Seat ${seat + 1}`;
+                    return (
+                      <li key={id}>
+                        <h3>{name}</h3>
+                        <ul>
+                          {snapshot.room.marbles.flatMap((piece, index) => {
+                            if (piece.seat !== seat) return [];
+                            const label = `Marble ${index + 1} · ${holeName(piece.position)}`;
+                            return [<li key={index}>{marbles.includes(index) ? (
+                              <button type="button" aria-pressed={marble === index}
+                                onClick={() => setMarble(marble === index ? undefined : index)}>{label}</button>
+                            ) : label}</li>];
+                          })}
+                        </ul>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
               {(card !== undefined || marble !== undefined) && <ul>{choices.map(move => (
                 <li key={JSON.stringify(move)}>
                   <button onClick={() => send({ play: { revision, move } })}>
