@@ -19,7 +19,7 @@ export type Snapshot = {
     lastMove?: { revision?: number; seat: number; steps: Step[]; before: Marble[]; routes: Position[][] };
   };
   player: string;
-  personal: { seat?: number; hand: Card[]; legalPlays: Move[]; legalRoutes?: Position[][][] };
+  personal: { seat?: number; hand: Card[]; legalPlays: Move[] };
 };
 
 export type Action =
@@ -29,12 +29,14 @@ export type Action =
   | { invite: { revision: number; recipient: string } }
   | { respond: { revision: number; sender: string; accept: boolean } }
   | { unpair: { revision: number } }
-  | { play: { revision: number; move: Move } };
+  | { play: { revision: number; move: Move } }
+  | { preview: { revision: number; index: number } };
 
 export type Reply = {
   version: 1;
   requestID?: string;
   token?: string;
+  routes?: Position[][];
   snapshot?: Snapshot;
   connectedPlayers?: string[];
   error?: "versionMismatch" | "unauthorized" | "staleRevision" | "rejected";

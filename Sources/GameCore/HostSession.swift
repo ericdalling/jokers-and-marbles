@@ -62,7 +62,6 @@ public struct PrivateSession: Codable, Sendable {
     public let seat: Int?
     public let hand: [PlayingCard]
     public let legalPlays: [GamePlay]
-    public var legalRoutes: [[[MarblePosition]]]? = nil
 }
 
 public struct HostSession: Sendable {
@@ -201,13 +200,19 @@ public struct HostSession: Sendable {
     }
 
     // Caller must bind id to an authenticated connection, never trust a client-supplied identity.
-    public func privateState(for id: UUID, includeRoutes: Bool = false) throws -> PrivateSession {
+    public func privateState(for id: UUID) throws -> PrivateSession {
         _ = try index(id)
         let seat = seats.firstIndex(of: id)
         guard let seat, let game else { return PrivateSession(seat: nil, hand: [], legalPlays: []) }
-        let plays = game.activeSeat == seat && !presentingMove ? game.legalPlays() : []
-        return PrivateSession(seat: seat, hand: game.hand(for: seat), legalPlays: plays,
-                              legalRoutes: includeRoutes ? plays.map(game.routesForLegalPlay) : nil)
+        return PrivateSession(seat: seat, hand: game.hand(for: seat),
+                              legalPlays: game.activeSeat == seat && !presentingMove ? game.legalPlays() : [])
+    }
+
+    func previewRoutes(for id: UUID, revision expectedRevision: Int, index: Int) throws -> [[MarblePosition]] {
+        guard expectedRevision == revision else { throw BrowserSessionError.staleRevision }
+        let personal = try privateState(for: id)
+        guard let game, personal.legalPlays.indices.contains(index) else { throw BrowserSessionError.rejected }
+        return game.movementRoutes(for: personal.legalPlays[index])
     }
 
     public var botTurn: Bool {

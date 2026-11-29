@@ -10,6 +10,7 @@ struct BrowserGameReply: Encodable, Sendable {
     var snapshot: BrowserSnapshot?
     var connectedPlayers: [UUID]?
     var error: BrowserSessionError?
+    var routes: [[MarblePosition]]?
 }
 
 enum BrowserGameOutput: Sendable {
