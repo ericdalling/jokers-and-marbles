@@ -13,8 +13,11 @@ struct BrowserGameSimulatorFixture: View {
             }
         }
         .task {
-            host.browserSimulatorTest = true
+            let arguments = CommandLine.arguments
+            let sixPlayers = arguments.contains("--six-browser-seats")
+            host.browserSimulatorSeats = sixPlayers ? 6 : 1
             host.open()
+            if arguments.contains("--voorhees") { host.configureRuleset(.voorhees) }
             await host.serveBrowsers(address: "127.0.0.1")
         }
     }
