@@ -60,6 +60,16 @@ if [[ "$DEVICE" == iphone ]]; then
   JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats || browser_result=1
   JOKERS_FIXTURE_RULES=voorhees run_browser_fixture six-native.spec.ts --six-browser-seats --voorhees || browser_result=1
   test "$browser_result" -eq 0
+  HOST_READY="$DATA/Documents/native-host-ready.txt"
+  rm -f "$HOST_READY"
+  xcrun simctl launch "$UDID" "$BUNDLE" --host-and-play-integration
+  for ((attempt=0; attempt<40; attempt++)); do
+    [[ -s "$HOST_READY" ]] && break
+    sleep 1
+  done
+  test -s "$HOST_READY"
+  xcrun simctl io "$UDID" screenshot "visual-review/iphone-embedded-host-lobby.png"
+  xcrun simctl terminate "$UDID" "$BUNDLE"
 fi
 for N in 3 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
