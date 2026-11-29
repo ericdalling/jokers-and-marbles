@@ -61,14 +61,28 @@ if [[ "$DEVICE" == iphone ]]; then
   JOKERS_FIXTURE_RULES=voorhees run_browser_fixture six-native.spec.ts --six-browser-seats --voorhees || browser_result=1
   test "$browser_result" -eq 0
 fi
+capture_screenshot() {
+  local output="$1"
+  local attempt
+  for attempt in 1 2 3; do
+    echo "Capturing $output (attempt $attempt)"
+    if xcrun simctl io "$UDID" screenshot "$output" && [[ -s "$output" ]]; then
+      return 0
+    fi
+    sleep 3
+  done
+  echo "Screenshot capture failed: $output" >&2
+  xcrun simctl list devices booted >&2
+  return 1
+}
 for N in 3 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
   sleep 8
-  xcrun simctl io "$UDID" screenshot "visual-review/$DEVICE-gameplay-$N.png"
+  capture_screenshot "visual-review/$DEVICE-gameplay-$N.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 done
 xcrun simctl launch "$UDID" "$BUNDLE"
 sleep 8
-xcrun simctl io "$UDID" screenshot "visual-review/$DEVICE-landing.png"
+capture_screenshot "visual-review/$DEVICE-landing.png"
 xcrun simctl terminate "$UDID" "$BUNDLE"
 printf '%s\n' "$GITHUB_SHA" > visual-review/commit.txt
