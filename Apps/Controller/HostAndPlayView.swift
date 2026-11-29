@@ -97,6 +97,16 @@ struct HostAndPlayView: View {
         .confirmationDialog("End this room for everyone?", isPresented: $confirmingEnd) {
             Button("End room", role: .destructive) { host.close(); close() }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .onChange(of: host.connectedPlayers) { _, connected in
+            guard CommandLine.arguments.contains("--host-and-play-integration"),
+                  let member = host.state?.members.first, connected.contains(member.id),
+                  let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            else { return }
+            try? "Local browser seat authenticated".write(
+                to: directory.appendingPathComponent("native-host-ready.txt"), atomically: true, encoding: .utf8)
+        }
+        #endif
         .onDisappear { host.close() }
     }
 

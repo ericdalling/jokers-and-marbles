@@ -4,7 +4,9 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator)
-            if CommandLine.arguments.contains("--browser-integration") {
+            if CommandLine.arguments.contains("--host-and-play-integration") {
+                HostAndPlayView {}
+            } else if CommandLine.arguments.contains("--browser-integration") {
                 BrowserGameSimulatorFixture()
             } else if VisualReviewFixture.requested {
                 if let fixture = try? VisualReviewFixture.make(), let personal = try? fixture.host.privateState(for: fixture.player) {
