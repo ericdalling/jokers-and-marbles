@@ -1,3 +1,4 @@
+import "./gameplay.css";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { decodeReply, makeRequest, type Action, type Card, type Move, type Position, type Snapshot, type Step } from "./wire";
 
@@ -142,7 +143,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   }
 
   return (
-    <main>
+    <main className="game-controller">
       <h1>Jokers &amp; Marbles</h1>
       <p role="status">{message || (!online ? "Connecting to the host…" : pending ? "Waiting for the host…" : "")}</p>
       {!snapshot ? (
@@ -195,13 +196,15 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
               {lastMove && <p>Last play: {lastMove.steps.map(stepName).join(", then ") || "Discard and pass"}</p>}
               {bumped.length > 0 && <p aria-live="polite">{bumped.join(" ")}</p>}
               <h3>Your hand</h3>
+              <div className="playing-hand">
               {snapshot.personal.hand.map((playingCard, index) => (
-                <button key={index} aria-pressed={card === index}
-                  disabled={!plays.some(move => move.cardIndex === index)}
-                  onClick={() => setCard(card === index ? undefined : index)}>{cardName(playingCard)}</button>
+                <button className={"playing-card " + ("standard" in playingCard && /heart|diamond/i.test(playingCard.standard.suit) ? "red-suit" : "")} aria-label={cardName(playingCard)} key={index} aria-pressed={card === index}
+                  disabled={!plays.some(move => move.cardIndex === index && (marble === undefined || move.steps.some(step => step.marble === marble)))}
+                  onClick={() => setCard(card === index ? undefined : index)}><span>{"joker" in playingCard ? "JOKER" : ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"][playingCard.standard.rank]}</span><span className="card-suit" aria-hidden="true">{"joker" in playingCard ? "★" : ({ hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠" } as Record<string, string>)[playingCard.standard.suit.toLowerCase()] ?? playingCard.standard.suit}</span></button>
               ))}
+              </div>
               {marbles.length > 0 && <h3>Choose a marble</h3>}
-              {marbles.map(index => <button key={index} aria-pressed={marble === index}
+              {marbles.filter(index => card === undefined || plays.some(move => move.cardIndex === card && move.steps.some(step => step.marble === index))).map(index => <button key={index} aria-pressed={marble === index}
                 onClick={() => setMarble(marble === index ? undefined : index)}>
                 Marble {index + 1}{snapshot.room.marbles[index] ? ` · ${holeName(snapshot.room.marbles[index].position)}` : ""}
               </button>)}
