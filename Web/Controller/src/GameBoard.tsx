@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { boardLayout, home, movementFrames, outline, start, track } from "./boardGeometry";
-import type { Move, Snapshot } from "./wire";
+import type { Move, Position, Snapshot } from "./wire";
 
 const marbleColors = ["#d83243", "#327edc", "#259351", "#dbac22", "#9756c9", "#ef7c29"];
 export type Choice = { index: number; move: Move };
@@ -11,12 +11,13 @@ type Props = {
   selected?: number;
   choices: Choice[];
   preview?: number;
+  previewRoutes?: Position[][];
   onMarble: (index: number) => void;
   onPreview: (index: number) => void;
   locked: boolean;
 };
 
-export default function GameBoard({ snapshot, selectable, selected, choices, preview, onMarble, onPreview, locked }: Props) {
+export default function GameBoard({ snapshot, selectable, selected, choices, preview, previewRoutes, onMarble, onPreview, locked }: Props) {
   const { room, personal } = snapshot;
   const prefix = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -93,7 +94,7 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
           </g>
         ))}
         <text className="board-wordmark" textAnchor="middle" x="0" y="14">Jokers &amp; Marbles</text>
-        {marker && personal.legalRoutes?.[marker.index]?.map((route, index) => {
+        {marker && previewRoutes?.map((route, index) => {
           const piece = room.marbles[marker.move.steps[index].marble];
           const points = route.map(position => layout.marblePosition(piece, position));
           return <polyline className="move-route" key={index} points={points.map(point => `${point.x},${point.y}`).join(" ")} />;

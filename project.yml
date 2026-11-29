@@ -50,6 +50,10 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLSchemes: [jokersmarbles]
         NSLocalNetworkUsageDescription: Connect to your local Jokers and Marbles game.
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            "127.0.0.1":
+              NSExceptionAllowsInsecureHTTPLoads: true
         NSBonjourServices: ['_jokers-marble._tcp']
     settings:
       base:

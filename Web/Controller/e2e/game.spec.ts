@@ -42,7 +42,7 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
         marbles: [...(activeSeat === 0 ? before : after), ...parked.filter(piece => piece.seat < seatCount)],
         lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [] } },
       player: members[seat].id,
-      personal: { seat, hand: [hands[seat], ...fillerCards], legalPlays: activeSeat === seat && seat === 0 ? [move] : [], legalRoutes: [[[{ track: { _0: 7 } }, { track: { _0: 8 } }]]] },
+      personal: { seat, hand: [hands[seat], ...fillerCards], legalPlays: activeSeat === seat && seat === 0 ? [move] : [] },
     };
   }
 
@@ -57,6 +57,10 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
           if ("resume" in action) expect(action.resume.token).toBe(`token-${seat}`);
           sockets.set(seat, payload => socket.send(payload));
           socket.send(JSON.stringify({ version: 1, requestID: request.id, token: `token-${seat}`, snapshot: snapshot(seat) }));
+        } else if ("preview" in action) {
+          expect(action.preview).toEqual({ revision: 7, index: 0 });
+          socket.send(JSON.stringify({ version: 1, requestID: request.id,
+            routes: [[{ track: { _0: 7 } }, { track: { _0: 8 } }]] }));
         } else if ("play" in action) {
           expect(action.play).toEqual({ revision: 7, move });
           revision += 1;

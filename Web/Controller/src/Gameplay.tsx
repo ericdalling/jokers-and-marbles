@@ -28,6 +28,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   const [card, setCard] = useState<number>();
   const [marble, setMarble] = useState<number>();
   const [preview, setPreview] = useState<number>();
+  const [previewRoutes, setPreviewRoutes] = useState<Position[][]>();
   const [color, setColor] = useState(0);
   const socket = useRef<WebSocket>(null);
   const pendingID = useRef<string | undefined>(undefined);
@@ -63,6 +64,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           if (reply.requestID?.toLowerCase() === pendingID.current && pendingID.current) {
             pendingID.current = undefined;
             setPending(false);
+            if (reply.routes) setPreviewRoutes(reply.routes);
           }
           if (reply.token) {
             token = reply.token;
@@ -80,6 +82,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
               setSnapshot(undefined);
               setOnline(true);
             }
+            setPreview(undefined);
+            setPreviewRoutes(undefined);
             setMessage(reply.error === "staleRevision" ? "The board changed. Choose your move again." :
               reply.error === "versionMismatch" ? "This host uses a different controller version." :
               "The host declined that action. Check the room code, QR code, or selected color.");
@@ -114,6 +118,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
     setCard(undefined);
     setMarble(undefined);
     setPreview(undefined);
+    setPreviewRoutes(undefined);
   }, [snapshot?.room.revision]);
 
   const member = snapshot?.room.members.find(player => player.id === snapshot.player);
@@ -138,6 +143,12 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
     (marble === undefined || move.steps.some(step => step.marble === marble)));
   const selectedChoice = choices.find(choice => choice.index === preview);
   const showChoices = card !== undefined || marble !== undefined || preview !== undefined;
+
+  function choosePreview(index: number) {
+    setPreview(index);
+    setPreviewRoutes(undefined);
+    if (plays[index]?.steps.length) send({ preview: { revision, index } });
+  }
 
   function selectMarble(index: number) {
     setMarble(marble === index ? undefined : index);
@@ -215,7 +226,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
               </div>
               {snapshot.room.seats.length >= 3 && snapshot.room.seats.length <= 6 && (
                 <GameBoard snapshot={snapshot} selectable={marbles} selected={marble} choices={showChoices ? choices : []}
-                  preview={preview} onMarble={selectMarble} onPreview={setPreview} locked={locked} />
+                  preview={preview} previewRoutes={previewRoutes} onMarble={selectMarble} onPreview={choosePreview} locked={locked} />
               )}
               <section className="hand-panel">
                 <h3>Your hand</h3>
@@ -239,7 +250,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
                     <ul>{choices.map(({ move, index }) => (
                       <li key={index}>
                         <button aria-label={`${cardName(snapshot.personal.hand[move.cardIndex])} · ${moveName(move)}`}
-                          aria-pressed={preview === index} onClick={() => setPreview(index)}>
+                          aria-pressed={preview === index} onClick={() => choosePreview(index)}>
                           {move.steps.length ? `Move ${index + 1} · ${cardName(snapshot.personal.hand[move.cardIndex])}` : "Discard and pass"}
                         </button>
                       </li>
