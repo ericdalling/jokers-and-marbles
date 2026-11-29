@@ -71,7 +71,7 @@ public struct BrowserSession: Sendable {
 
     public func snapshot(host: HostSession, connection: UUID, now: Date = Date()) -> BrowserSnapshot? {
         guard let token = tokensByConnection[connection], let seat = seats[token], now < seat.expires,
-              let personal = try? host.privateState(for: seat.player) else { return nil }
+              let personal = try? host.privateState(for: seat.player, includeRoutes: true) else { return nil }
         return BrowserSnapshot(room: host.publicState(), player: seat.player, personal: personal)
     }
 

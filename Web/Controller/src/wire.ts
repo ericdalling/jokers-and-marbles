@@ -16,10 +16,10 @@ export type Snapshot = {
     winner?: number;
     presentingMove: boolean;
     marbles: Marble[];
-    lastMove?: { seat: number; steps: Step[]; before: Marble[]; routes: Position[][] };
+    lastMove?: { revision?: number; seat: number; steps: Step[]; before: Marble[]; routes: Position[][] };
   };
   player: string;
-  personal: { seat?: number; hand: Card[]; legalPlays: Move[] };
+  personal: { seat?: number; hand: Card[]; legalPlays: Move[]; legalRoutes?: Position[][][] };
 };
 
 export type Action =

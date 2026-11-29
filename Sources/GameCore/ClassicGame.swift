@@ -228,6 +228,10 @@ public struct ClassicGame: Sendable {
     /// Reconstructs the exact legal route before applying a validated play.
     public func movementRoutes(for play: GamePlay) -> [[MarblePosition]] {
         guard legalPlays().contains(play) else { return [] }
+        return routesForLegalPlay(play)
+    }
+
+    func routesForLegalPlay(_ play: GamePlay) -> [[MarblePosition]] {
         var copy = self
         let card = hands[activeSeat][play.cardIndex]
         var routes: [[MarblePosition]] = []

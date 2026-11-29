@@ -10,6 +10,10 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   const members = [
     { id: "one", name: "One", color: 0, ready: true, isBot: false },
     { id: "two", name: "Two", color: 1, ready: true, isBot: false },
+    { id: "three", name: "Three", color: 2, ready: true, isBot: true },
+    { id: "four", name: "Four", color: 3, ready: true, isBot: true },
+    { id: "five", name: "Five", color: 4, ready: true, isBot: true },
+    { id: "six", name: "Six", color: 5, ready: true, isBot: true },
   ];
   const before: Marble[] = [
     { seat: 0, number: 0, position: { track: { _0: 7 } } },
@@ -20,18 +24,25 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
     { seat: 1, number: 0, position: { start: {} } },
   ];
   const hands: Card[] = [{ standard: { rank: 1, suit: "clubs" } }, { joker: {} }];
+  const fillerCards: Card[] = [
+    { standard: { rank: 7, suit: "hearts" } }, { standard: { rank: 9, suit: "diamonds" } },
+    { standard: { rank: 11, suit: "clubs" } }, { standard: { rank: 13, suit: "spades" } },
+  ];
+  const parked: Marble[] = members.flatMap((_, seat) => Array.from({ length: 5 }, (_, number) =>
+    ({ seat, number, position: { start: {} } })).filter(piece => seat > 1 || piece.number > 0));
   let revision = 7;
   let activeSeat = 0;
+  let seatCount = 3;
   const sockets = new Map<number, (payload: string) => void>();
 
   function snapshot(seat: number): Snapshot {
     return {
-      room: { ruleset: "classic", revision, individual: true, members, invitations: [],
-        seats: ["one", "two"], activeSeat, presentingMove: false,
-        marbles: activeSeat === 0 ? before : after,
+      room: { ruleset: "classic", revision, individual: true, members: members.slice(0, seatCount), invitations: [],
+        seats: members.slice(0, seatCount).map(member => member.id), activeSeat, presentingMove: false,
+        marbles: [...(activeSeat === 0 ? before : after), ...parked.filter(piece => piece.seat < seatCount)],
         lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [] } },
       player: members[seat].id,
-      personal: { seat, hand: [hands[seat]], legalPlays: activeSeat === seat && seat === 0 ? [move] : [] },
+      personal: { seat, hand: [hands[seat], ...fillerCards], legalPlays: activeSeat === seat && seat === 0 ? [move] : [], legalRoutes: [[[{ track: { _0: 7 } }, { track: { _0: 8 } }]]] },
     };
   }
 
@@ -70,10 +81,49 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   }
   await expect(a.getByRole("button", { name: "Joker" })).toHaveCount(0);
   await expect(b.getByRole("button", { name: "Ace of clubs" })).toHaveCount(0);
+  const card = a.getByRole("button", { name: "Ace of clubs", exact: true });
+  await card.click();
+  await expect(a.getByRole("button", { name: "Preview legal destination" })).toHaveCount(1);
+  await card.click();
   await a.getByRole("button", { name: "Marble 1 · track hole 8", exact: true }).click();
-  await a.getByRole("button", { name: "Ace of clubs · Marble 1 to track hole 9" }).click();
+  await expect(card).toBeEnabled();
+  await a.getByRole("button", { name: "Preview legal destination" }).click();
+  await expect(a.locator(".move-route")).toHaveCount(1);
+  if (process.env.JOKERS_VERIFY_MESH) {
+    await expect(a.locator(".board-mesh")).toHaveAttribute("data-visible", "true", { timeout: 15_000 });
+  }
+  for (const count of [3, 4, 5, 6]) {
+    seatCount = count;
+    sockets.get(0)?.(JSON.stringify({ version: 1, snapshot: snapshot(0) }));
+    await expect(a.locator(".board-piece")).toHaveCount(count);
+    if (process.env.JOKERS_SCREENSHOTS) {
+      await a.setViewportSize({ width: 820, height: 1180 });
+      if (process.env.JOKERS_VERIFY_MESH) {
+        await expect(a.locator(".board-mesh")).toHaveAttribute("data-visible", "true", { timeout: 15_000 });
+      }
+      await a.screenshot({ path: `${process.env.JOKERS_SCREENSHOTS}/board-${count}-seats.png` });
+    }
+  }
+  for (const [name, width, height] of [
+    ["iphone-portrait", 390, 844], ["iphone-landscape", 844, 390],
+    ["ipad-portrait", 820, 1180], ["ipad-landscape", 1180, 820],
+  ] as const) {
+    await a.setViewportSize({ width, height });
+    const board = await a.getByTestId("interactive-board").boundingBox();
+    const hand = await card.boundingBox();
+    expect(board?.height).toBeGreaterThan(100);
+    expect(hand!.y + hand!.height).toBeLessThanOrEqual(height);
+    if (process.env.JOKERS_SCREENSHOTS) {
+      await a.screenshot({ path: `${process.env.JOKERS_SCREENSHOTS}/${name}.png` });
+    }
+  }
+  await a.getByRole("button", { name: "Play selected move" }).click();
   await expect(b.getByText("Your turn")).toBeVisible();
-  await expect(b.getByText("Marble 2 was sent to start.")).toBeVisible();
+  await expect(b.getByText("Marble captured")).toBeVisible();
+  if (process.env.JOKERS_SCREENSHOTS) {
+    await b.setViewportSize({ width: 390, height: 844 });
+    await b.screenshot({ path: `${process.env.JOKERS_SCREENSHOTS}/iphone-capture.png` });
+  }
   await b.close();
   const recovered = await second.newPage();
   await recovered.goto("/" + room);

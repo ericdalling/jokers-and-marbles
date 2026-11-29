@@ -28,6 +28,13 @@ jobs:
         working-directory: Web/Controller
       - run: npm run test:e2e
         working-directory: Web/Controller
+        env:
+          JOKERS_SCREENSHOTS: test-results/screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-gameplay-screenshots
+          path: Web/Controller/test-results/screenshots
+          if-no-files-found: error
   test:
     runs-on: macos-15
     steps:
