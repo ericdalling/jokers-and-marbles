@@ -1,0 +1,23 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #21160f; color: #fff3dc; }
+body { margin: 0; }
+.game-controller { box-sizing: border-box; max-width: 760px; margin: auto; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.game-controller * { box-sizing: border-box; }
+.game-controller h1 { font: 600 clamp(21px, 5vw, 32px) Georgia, serif; color: #e9c78c; margin: 0 0 8px; }
+.game-controller h2, .game-controller h3 { font-size: 1rem; margin: 12px 0 8px; }
+.game-controller p { margin: 8px 0; overflow-wrap: anywhere; }
+.game-controller fieldset { min-width: 0; border: 1px solid #88643b; border-radius: 14px; background: #35251b; padding: 12px; margin: 0; }
+.game-controller legend { color: #e9c78c; padding: 0 6px; font-size: .85rem; }
+.game-controller button, .game-controller input, .game-controller select { font: inherit; min-height: 44px; border: 1px solid #b48a50; border-radius: 9px; padding: 8px 12px; }
+.game-controller button { color: #fff3dc; background: #60452e; cursor: pointer; margin: 3px; }
+.game-controller button[aria-pressed=true] { outline: 3px solid #ffd47d; outline-offset: 2px; }
+.game-controller button:disabled { opacity: .55; cursor: default; }
+.game-controller :focus-visible { outline: 3px solid #ffd47d; outline-offset: 2px; }
+.game-controller label { display: grid; gap: 5px; margin: 10px 0; }
+.game-controller ul { list-style: none; padding: 0; margin: 8px 0; }
+.game-controller li > button { width: calc(100% - 6px); text-align: left; }
+.playing-hand { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; padding: 4px 0; }
+.game-controller .playing-card { display: flex; flex-direction: column; align-items: center; justify-content: center; aspect-ratio: 0.72; min-width: 0; margin: 0; padding: 4px 1px; color: #202020; background: #fffaf0; font-weight: 700; font-size: clamp(12px, 4vw, 24px); box-shadow: 0 3px 5px #0006; }
+.game-controller .playing-card.red-suit { color: #a81929; }
+.card-suit { font-size: clamp(20px, 7vw, 40px); line-height: 1.1; }
+@media (min-width: 600px) { .playing-hand { max-width: 480px; } }
+@media (prefers-reduced-motion: reduce) { .game-controller * { scroll-behavior: auto; } }
