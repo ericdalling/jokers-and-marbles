@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import OSLog
 import CoreImage.CIFilterBuiltins
 import GameCore
 
@@ -97,16 +98,6 @@ struct HostAndPlayView: View {
         .confirmationDialog("End this room for everyone?", isPresented: $confirmingEnd) {
             Button("End room", role: .destructive) { host.close(); close() }
         }
-        #if DEBUG && targetEnvironment(simulator)
-        .onChange(of: host.connectedPlayers) { _, connected in
-            guard CommandLine.arguments.contains("--host-and-play-integration"),
-                  let member = host.state?.members.first, connected.contains(member.id),
-                  let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            else { return }
-            try? "Local browser seat authenticated".write(
-                to: directory.appendingPathComponent("native-host-ready.txt"), atomically: true, encoding: .utf8)
-        }
-        #endif
         .onDisappear { host.close() }
     }
 
@@ -142,7 +133,17 @@ private struct EmbeddedGameController: UIViewRepresentable {
 
     final class Navigation: NSObject, WKNavigationDelegate {
         let url: URL
+        private let logger = Logger(subsystem: "com.ericdalling.jokersandmarbles.browser", category: "webview")
         init(url: URL) { self.url = url }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            logger.info("Embedded controller document loaded")
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            let failure = error as NSError
+            logger.error("Embedded controller navigation failed with code \(failure.code, privacy: .public)")
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

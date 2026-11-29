@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import MultipeerConnectivity
 import GameCore
+import OSLog
 
 @MainActor
 final class HostCoordinator: ObservableObject {
@@ -146,20 +147,28 @@ final class HostCoordinator: ObservableObject {
         else { return }
         do {
             try await BrowserGameServer.run(
-                address: address, bundle: bundle,
+                address: address, port: local ? BrowserGameServer.embeddedPort : BrowserGameServer.port, bundle: bundle,
                 connect: { [weak self] id in await self?.openBrowserSocket(id, local: local) },
                 receive: { [weak self] id, request in await self?.receiveBrowser(request, from: id) },
                 disconnect: { [weak self] id in await self?.closeBrowserSocket(id) },
                 listening: { [weak self] in await self?.browserListenerReady(address: address, local: local) }
             )
         } catch {
-            if !Task.isCancelled { self.error = "Browser hosting failed. Check the host IPv4 address and port." }
+            if !Task.isCancelled {
+                if local {
+                    Logger(subsystem: "com.ericdalling.jokersandmarbles.browser", category: "listener")
+                        .error("Embedded listener failed: \(String(reflecting: type(of: error)), privacy: .public)")
+                }
+                self.error = "Browser hosting failed. Check the host IPv4 address and port."
+            }
         }
     }
 
     private func browserListenerReady(address: String, local: Bool) {
         if local, localSeatToken != nil {
-            localBrowserURL = URL(string: "http://\(address):\(BrowserGameServer.port)/?room=\(roomCode)")
+            localBrowserURL = URL(string: "http://\(address):\(BrowserGameServer.embeddedPort)/?room=\(roomCode)")
+            Logger(subsystem: "com.ericdalling.jokersandmarbles.browser", category: "listener")
+                .info("Embedded listener ready")
         } else if !local {
             renewBrowserLink(address: address)
         }
@@ -236,6 +245,12 @@ final class HostCoordinator: ObservableObject {
             }
             browser = session
             #if DEBUG && targetEnvironment(simulator)
+            if let token = result.token, token == localSeatToken,
+               CommandLine.arguments.contains("--host-and-play-integration"),
+               let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                try? "Local browser seat authenticated".write(
+                    to: directory.appendingPathComponent("native-host-ready.txt"), atomically: true, encoding: .utf8)
+            }
             if let seats = browserSimulatorSeats, seats > 1 { current.finishPresentation() }
             #endif
             host = current

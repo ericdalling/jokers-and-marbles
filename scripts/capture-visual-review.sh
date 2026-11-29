@@ -25,6 +25,20 @@ xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration 
 APP=$(find /tmp/visual-build/Build/Products -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
+capture_screenshot() {
+  local output="$1"
+  local attempt
+  for attempt in 1 2 3; do
+    echo "Capturing $output (attempt $attempt)"
+    if xcrun simctl io "$UDID" screenshot "$output" && [[ -s "$output" ]]; then
+      return 0
+    fi
+    sleep 3
+  done
+  echo "Screenshot capture failed: $output" >&2
+  xcrun simctl list devices booted >&2
+  return 1
+}
 if [[ "$DEVICE" == iphone ]]; then
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   URL_FILE="$DATA/Documents/browser-fixture-url.txt"
@@ -67,24 +81,31 @@ if [[ "$DEVICE" == iphone ]]; then
     [[ -s "$HOST_READY" ]] && break
     sleep 1
   done
-  test -s "$HOST_READY"
-  xcrun simctl io "$UDID" screenshot "visual-review/iphone-embedded-host-lobby.png"
+  if [[ ! -s "$HOST_READY" ]]; then
+    echo "Embedded controller did not authenticate its local seat" >&2
+    xcrun simctl io "$UDID" screenshot visual-review/iphone-embedded-host-failure.png || true
+    xcrun simctl spawn "$UDID" log show --last 3m --info \
+      --predicate 'subsystem == "com.ericdalling.jokersandmarbles.browser"' > visual-review/embedded-host.log || true
+    cat visual-review/embedded-host.log
+    exit 1
+  fi
+  capture_screenshot "visual-review/iphone-embedded-host-lobby.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 fi
 for N in 3 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
   sleep 8
-  xcrun simctl io "$UDID" screenshot "visual-review/$DEVICE-gameplay-$N.png"
+  capture_screenshot "visual-review/$DEVICE-gameplay-$N.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 done
 if [[ "$DEVICE" == tv ]]; then
   xcrun simctl launch "$UDID" "$BUNDLE" --host-lobby
   sleep 8
-  xcrun simctl io "$UDID" screenshot "visual-review/tv-lobby.png"
+  capture_screenshot "visual-review/tv-lobby.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 fi
 xcrun simctl launch "$UDID" "$BUNDLE"
 sleep 8
-xcrun simctl io "$UDID" screenshot "visual-review/$DEVICE-landing.png"
+capture_screenshot "visual-review/$DEVICE-landing.png"
 xcrun simctl terminate "$UDID" "$BUNDLE"
 printf '%s\n' "$GITHUB_SHA" > visual-review/commit.txt
