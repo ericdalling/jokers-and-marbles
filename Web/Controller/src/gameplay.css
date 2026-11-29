@@ -101,3 +101,23 @@ form label { display: grid; gap: .25rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
 }
+
+.join-room { margin-block: clamp(.7rem, 5vh, 3rem); }
+.join-icon { display: block; width: min(7rem, 26vw); aspect-ratio: 1; margin: 0 auto .2rem; border-radius: 20%; }
+.color-input { grid-template-columns: auto 1fr; align-items: center; }
+.color-input select { grid-column: 1 / -1; }
+.room-lobby { max-width: 40rem; margin-inline: auto; padding: .5rem; }
+.lobby-heading { text-align: center; margin-block: .5rem 1rem; }
+.lobby-heading h2 { color: #f7d593; font: 700 1.4rem Georgia, serif; margin: .1rem 0; }
+.lobby-heading span { font-size: .84rem; }
+.lobby-players { list-style: none; display: grid; gap: .35rem; padding: 0; }
+.lobby-players li {
+  margin: 0; display: flex; align-items: center; gap: .6rem;
+  background: #321f15; border: 1px solid #634428; border-radius: .5rem; padding: .5rem .7rem;
+}
+.lobby-players li button { margin-inline-start: auto; min-height: 36px; }
+.lobby-players small { display: block; color: #f3d6a8; font-size: .75rem; }
+.lobby-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .4rem; margin-top: .7rem; }
+.team-invitation { padding: .45rem .7rem; background: #3c2819; border-radius: .5rem; margin-block: .45rem; }
+.team-invitation p { margin: 0 0 .35rem; }
+.team-invitation button + button { margin-left: .35rem; }

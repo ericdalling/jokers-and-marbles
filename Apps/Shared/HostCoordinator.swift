@@ -239,7 +239,7 @@ final class HostCoordinator: ObservableObject {
             .union(host.publicState().members.filter { $0.isBot }.map { $0.id })
         for (connection, socket) in browserSockets {
             if let snapshot = browser?.snapshot(host: host, connection: connection) {
-                socket.yield(.reply(BrowserGameReply(snapshot: snapshot)))
+                socket.yield(.reply(BrowserGameReply(snapshot: snapshot, connectedPlayers: Array(connectedPlayers))))
             }
         }
         let snapshot = host.publicState()

@@ -36,6 +36,7 @@ export type Reply = {
   requestID?: string;
   token?: string;
   snapshot?: Snapshot;
+  connectedPlayers?: string[];
   error?: "versionMismatch" | "unauthorized" | "staleRevision" | "rejected";
 };
 

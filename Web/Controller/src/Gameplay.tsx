@@ -1,3 +1,4 @@
+import { JoinRoom, Lobby } from "./Lobby";
 import GameBoard from "./GameBoard";
 import { CardFace, cardName } from "./PlayingCard";
 import "./gameplay.css";
@@ -7,7 +8,6 @@ import { decodeReply, makeRequest, type Action, type Card, type Move, type Posit
 const storageKey = "jokers-seat";
 const roomKey = "jokers-room";
 
-const colors = ["Red", "Blue", "Green", "Yellow", "Purple", "Orange"];
 function holeName(position: Position) {
   return "home" in position ? `safe base ${position.home._0 + 1}` :
     "track" in position ? `track hole ${position.track._0 + 1}` : "start";
@@ -22,6 +22,7 @@ const moveName = (move: Move) => move.steps.map(stepName).join(", then ") || "Di
 export default function Gameplay({ code, ticket }: { code: string; ticket: string }) {
   const [roomCode, setRoomCode] = useState(() => code || localStorage.getItem(roomKey) || "");
   const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [connected, setConnected] = useState<string[]>();
   const [online, setOnline] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -68,6 +69,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
             token = reply.token;
             window.localStorage.setItem(storageKey, token);
           }
+          if (Array.isArray(reply.connectedPlayers)) setConnected(reply.connectedPlayers);
           if (reply.snapshot) {
             retries = 0;
             setSnapshot(reply.snapshot);
@@ -164,41 +166,13 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
       </header>
       <p role="status">{message || (!online ? "Connecting to the host…" : pending ? "Waiting for the host…" : "")}</p>
       {!snapshot ? (
-        <form onSubmit={join}>
-          <fieldset disabled={locked}>
-            <legend>Join room</legend>
-            <label>Room code <input name="code" defaultValue={code} inputMode="numeric" pattern="[0-9]{6}" required /></label>
-            <label> Your name <input name="name" maxLength={40} required /></label>
-            <label> Color <select value={color} onChange={event => setColor(Number(event.target.value))}>
-              {colors.map((name, index) => <option key={name} value={index}>{name}</option>)}
-            </select></label>
-            <button>Join game</button>
-          </fieldset>
-        </form>
+        <JoinRoom code={code} locked={locked} color={color} choose={setColor} submit={join} />
       ) : (
         <fieldset className="game-panel" disabled={locked}>
           <legend className="visually-hidden">Room {roomCode}</legend>
           <h2 className="visually-hidden">{snapshot.room.ruleset === "voorhees" ? "Voorhees" : "Classic"}</h2>
           {snapshot.room.activeSeat === undefined ? (
-            <>
-              <ul>{snapshot.room.members.map(member => <li key={member.id}>
-                {member.name} · {colors[member.color]} · {member.ready ? "Ready" : "Waiting"}
-                {!snapshot.room.individual && member.id !== snapshot.player && !member.partner &&
-                  <button onClick={() => send({ invite: { revision, recipient: member.id } })}>Invite to team</button>}
-              </li>)}</ul>
-              {snapshot.room.invitations.filter(invite => invite.recipient === snapshot.player).map(({ sender }) => (
-                <div key={sender}>
-                  {snapshot.room.members.find(member => member.id === sender)?.name} invited you to their team.
-                  <button onClick={() => send({ respond: { revision, sender, accept: true } })}>Accept</button>
-                  <button onClick={() => send({ respond: { revision, sender, accept: false } })}>Decline</button>
-                </div>
-              ))}
-              {snapshot.room.members.find(member => member.id === snapshot.player)?.partner &&
-                <button onClick={() => send({ unpair: { revision } })}>Leave team</button>}
-              <button onClick={() => send({ ready: {
-                revision, value: !snapshot.room.members.find(member => member.id === snapshot.player)?.ready
-              } })}>Toggle ready</button>
-            </>
+            <Lobby snapshot={snapshot} connected={connected} send={send} />
           ) : (
             <div className="game-layout">
               <div className="turn-panel"><p>{snapshot.room.winner !== undefined ? snapshot.room.individual ?

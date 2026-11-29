@@ -8,6 +8,7 @@ struct BrowserGameReply: Encodable, Sendable {
     var requestID: UUID?
     var token: UUID?
     var snapshot: BrowserSnapshot?
+    var connectedPlayers: [UUID]?
     var error: BrowserSessionError?
 }
 
