@@ -17,7 +17,7 @@ import SwiftUI
         }
     }
     @ViewBuilder private var normalView: some View {
-            if hosting { HostModeView { hosting = false } }
+            if hosting { HostAndPlayView { hosting = false } }
             else { ControllerLobbyView(hostMode: { hosting = true }) }
     }
 }

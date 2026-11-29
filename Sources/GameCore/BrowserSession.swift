@@ -60,6 +60,17 @@ public struct BrowserSession: Sendable {
         ticketExpires = now.addingTimeInterval(300)
     }
 
+    /// Enroll the native player before opening the guest listener. The
+    /// embedded browser authenticates using the ordinary resume path.
+    public mutating func enrollLocalHost(name: String, now: Date, host: inout HostSession) throws -> UUID {
+        guard host.publicState().members.isEmpty else { throw BrowserSessionError.rejected }
+        let player = UUID()
+        try host.join(id: player, name: name, color: 0)
+        let token = UUID()
+        seats[token] = Seat(player: player, expires: now.addingTimeInterval(86_400), connection: nil)
+        return token
+    }
+
     public var connectedPlayers: Set<UUID> {
         Set(tokensByConnection.values.compactMap { seats[$0]?.player })
     }
