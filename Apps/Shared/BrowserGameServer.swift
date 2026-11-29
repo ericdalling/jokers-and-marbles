@@ -19,9 +19,10 @@ enum BrowserGameOutput: Sendable {
 
 enum BrowserGameServer {
     static let port = 8766
+    static let embeddedPort = 8767
 
     static func run(
-        address: String, bundle: URL,
+        address: String, port: Int = BrowserGameServer.port, bundle: URL,
         connect: @escaping @Sendable (UUID) async -> AsyncStream<BrowserGameOutput>?,
         receive: @escaping @Sendable (UUID, BrowserRequest) async -> Void,
         disconnect: @escaping @Sendable (UUID) async -> Void,
