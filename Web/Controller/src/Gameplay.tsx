@@ -1,16 +1,12 @@
+import { JoinRoom, Lobby } from "./Lobby";
+import GameBoard from "./GameBoard";
+import { CardFace, cardName } from "./PlayingCard";
 import "./gameplay.css";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { decodeReply, makeRequest, type Action, type Card, type Move, type Position, type Snapshot, type Step } from "./wire";
 
 const storageKey = "jokers-seat";
 const roomKey = "jokers-room";
-
-const colors = ["Red", "Blue", "Green", "Yellow", "Purple", "Orange"];
-const ranks = ["", "Ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King"];
-
-function cardName(card: Card) {
-  return "joker" in card ? "Joker" : `${ranks[card.standard.rank]} of ${card.standard.suit}`;
-}
 
 function holeName(position: Position) {
   return "home" in position ? `safe base ${position.home._0 + 1}` :
@@ -26,11 +22,14 @@ const moveName = (move: Move) => move.steps.map(stepName).join(", then ") || "Di
 export default function Gameplay({ code, ticket }: { code: string; ticket: string }) {
   const [roomCode, setRoomCode] = useState(() => code || localStorage.getItem(roomKey) || "");
   const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [connected, setConnected] = useState<string[]>();
   const [online, setOnline] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [card, setCard] = useState<number>();
   const [marble, setMarble] = useState<number>();
+  const [preview, setPreview] = useState<number>();
+  const [previewRoutes, setPreviewRoutes] = useState<Position[][]>();
   const [color, setColor] = useState(0);
   const socket = useRef<WebSocket>(null);
   const pendingID = useRef<string | undefined>(undefined);
@@ -66,11 +65,13 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           if (reply.requestID?.toLowerCase() === pendingID.current && pendingID.current) {
             pendingID.current = undefined;
             setPending(false);
+            if (reply.routes) setPreviewRoutes(reply.routes);
           }
           if (reply.token) {
             token = reply.token;
             window.localStorage.setItem(storageKey, token);
           }
+          if (Array.isArray(reply.connectedPlayers)) setConnected(reply.connectedPlayers);
           if (reply.snapshot) {
             retries = 0;
             setSnapshot(reply.snapshot);
@@ -83,6 +84,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
               setSnapshot(undefined);
               setOnline(true);
             }
+            setPreview(undefined);
+            setPreviewRoutes(undefined);
             setMessage(reply.error === "staleRevision" ? "The board changed. Choose your move again." :
               reply.error === "versionMismatch" ? "This host uses a different controller version." :
               "The host declined that action. Check the room code, QR code, or selected color.");
@@ -116,8 +119,12 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   useEffect(() => {
     setCard(undefined);
     setMarble(undefined);
+    setPreview(undefined);
+    setPreviewRoutes(undefined);
   }, [snapshot?.room.revision]);
 
+  const member = snapshot?.room.members.find(player => player.id === snapshot.player);
+  const partner = snapshot?.room.members.find(player => player.id === member?.partner);
   const locked = !online || pending;
   const revision = snapshot?.room.revision ?? 0;
   const plays = snapshot?.personal.legalPlays ?? [];
@@ -129,9 +136,26 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
       JSON.stringify(previous.position) !== JSON.stringify(current.position)
       ? [`Marble ${index + 1} was sent to ${holeName(current.position)}.`] : [];
   }) ?? [];
-  const marbles = [...new Set(plays.flatMap(move => move.steps.map(step => step.marble)))];
-  const choices = plays.filter(move => (card === undefined || move.cardIndex === card) &&
+  const cardPlays = card === undefined ? plays : plays.filter(move => move.cardIndex === card);
+  const marbles = [...new Set(cardPlays.flatMap(move => move.steps.map(step => step.marble)))];
+  const availableCards = new Set(plays.filter(move => marble === undefined || move.steps.some(step => step.marble === marble))
+    .map(move => move.cardIndex));
+  const choices = plays.map((move, index) => ({ move, index })).filter(({ move }) =>
+    (card === undefined || move.cardIndex === card) &&
     (marble === undefined || move.steps.some(step => step.marble === marble)));
+  const selectedChoice = choices.find(choice => choice.index === preview);
+  const showChoices = card !== undefined || marble !== undefined || preview !== undefined;
+
+  function choosePreview(index: number) {
+    setPreview(index);
+    setPreviewRoutes(undefined);
+    if (plays[index]?.steps.length) send({ preview: { revision, index } });
+  }
+
+  function selectMarble(index: number) {
+    setMarble(marble === index ? undefined : index);
+    setPreview(undefined);
+  }
 
   function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,48 +167,26 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   }
 
   return (
-    <main className="game-controller">
-      <h1>Jokers &amp; Marbles</h1>
+    <main className={`game-shell ${snapshot?.room.activeSeat !== undefined ? "in-game" : ""}`}>
+      <header className="game-heading">
+        {member ? <div className="player-identity">
+          <span className={`player-color color-${member.color}`} aria-hidden="true" />
+          <div><strong>{member.name}</strong><small>{partner ? `With ${partner.name}` : "Jokers & Marbles"}</small></div>
+        </div> : <h1>Jokers &amp; Marbles</h1>}
+        {roomCode && <span aria-label={`Room code ${roomCode}`}>{roomCode}</span>}
+      </header>
       <p role="status">{message || (!online ? "Connecting to the host…" : pending ? "Waiting for the host…" : "")}</p>
       {!snapshot ? (
-        <form onSubmit={join}>
-          <fieldset disabled={locked}>
-            <legend>Join room</legend>
-            <label>Room code <input name="code" defaultValue={code} inputMode="numeric" pattern="[0-9]{6}" required /></label>
-            <label> Your name <input name="name" maxLength={40} required /></label>
-            <label> Color <select value={color} onChange={event => setColor(Number(event.target.value))}>
-              {colors.map((name, index) => <option key={name} value={index}>{name}</option>)}
-            </select></label>
-            <button>Join game</button>
-          </fieldset>
-        </form>
+        <JoinRoom code={code} locked={locked} color={color} choose={setColor} submit={join} />
       ) : (
-        <fieldset disabled={locked}>
-          <legend>Room {roomCode}</legend>
-          <h2>{snapshot.room.ruleset === "voorhees" ? "Voorhees" : "Classic"}</h2>
+        <fieldset className="game-panel" disabled={locked}>
+          <legend className="visually-hidden">Room {roomCode}</legend>
+          <h2 className="visually-hidden">{snapshot.room.ruleset === "voorhees" ? "Voorhees" : "Classic"}</h2>
           {snapshot.room.activeSeat === undefined ? (
-            <>
-              <ul>{snapshot.room.members.map(member => <li key={member.id}>
-                {member.name} · {colors[member.color]} · {member.ready ? "Ready" : "Waiting"}
-                {!snapshot.room.individual && member.id !== snapshot.player && !member.partner &&
-                  <button onClick={() => send({ invite: { revision, recipient: member.id } })}>Invite to team</button>}
-              </li>)}</ul>
-              {snapshot.room.invitations.filter(invite => invite.recipient === snapshot.player).map(({ sender }) => (
-                <div key={sender}>
-                  {snapshot.room.members.find(member => member.id === sender)?.name} invited you to their team.
-                  <button onClick={() => send({ respond: { revision, sender, accept: true } })}>Accept</button>
-                  <button onClick={() => send({ respond: { revision, sender, accept: false } })}>Decline</button>
-                </div>
-              ))}
-              {snapshot.room.members.find(member => member.id === snapshot.player)?.partner &&
-                <button onClick={() => send({ unpair: { revision } })}>Leave team</button>}
-              <button onClick={() => send({ ready: {
-                revision, value: !snapshot.room.members.find(member => member.id === snapshot.player)?.ready
-              } })}>Toggle ready</button>
-            </>
+            <Lobby snapshot={snapshot} connected={connected} send={send} />
           ) : (
-            <>
-              <p>{snapshot.room.winner !== undefined ? snapshot.room.individual ?
+            <div className="game-layout">
+              <div className="turn-panel"><p>{snapshot.room.winner !== undefined ? snapshot.room.individual ?
                 `Winner: ${snapshot.room.members.find(
                   member => member.id === snapshot.room.seats[snapshot.room.winner!]
                 )?.name ?? `player ${snapshot.room.winner + 1}`}` :
@@ -193,29 +195,44 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
                 snapshot.room.activeSeat === snapshot.personal.seat ? "Your turn" :
                 `${snapshot.room.members.find(member => member.id === snapshot.room.seats[snapshot.room.activeSeat!])?.name ?? "Another player"}’s turn`
               }</p>
-              {lastMove && <p>Last play: {lastMove.steps.map(stepName).join(", then ") || "Discard and pass"}</p>}
-              {bumped.length > 0 && <p aria-live="polite">{bumped.join(" ")}</p>}
-              <h3>Your hand</h3>
-              <div className="playing-hand">
-              {snapshot.personal.hand.map((playingCard, index) => (
-                <button className={"playing-card " + ("standard" in playingCard && /heart|diamond/i.test(playingCard.standard.suit) ? "red-suit" : "")} aria-label={cardName(playingCard)} key={index} aria-pressed={card === index}
-                  disabled={!plays.some(move => move.cardIndex === index && (marble === undefined || move.steps.some(step => step.marble === marble)))}
-                  onClick={() => setCard(card === index ? undefined : index)}><span>{"joker" in playingCard ? "JOKER" : ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"][playingCard.standard.rank]}</span><span className="card-suit" aria-hidden="true">{"joker" in playingCard ? "★" : ({ hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠" } as Record<string, string>)[playingCard.standard.suit.toLowerCase()] ?? playingCard.standard.suit}</span></button>
-              ))}
+              {lastMove && <p className="last-play">Last play: {lastMove.steps.length ? "Marble moved" : "Discard and pass"}</p>}
+              {bumped.length > 0 && <p aria-live="polite" className="capture-feedback" aria-label={bumped.join(" ")}>Marble captured</p>}
               </div>
-              {marbles.length > 0 && <h3>Choose a marble</h3>}
-              {marbles.filter(index => card === undefined || plays.some(move => move.cardIndex === card && move.steps.some(step => step.marble === index))).map(index => <button key={index} aria-pressed={marble === index}
-                onClick={() => setMarble(marble === index ? undefined : index)}>
-                Marble {index + 1}{snapshot.room.marbles[index] ? ` · ${holeName(snapshot.room.marbles[index].position)}` : ""}
-              </button>)}
-              {(card !== undefined || marble !== undefined) && <ul>{choices.map(move => (
-                <li key={JSON.stringify(move)}>
-                  <button onClick={() => send({ play: { revision, move } })}>
-                    {cardName(snapshot.personal.hand[move.cardIndex])} · {moveName(move)}
-                  </button>
-                </li>
-              ))}</ul>}
-            </>
+              {snapshot.room.seats.length >= 3 && snapshot.room.seats.length <= 6 && (
+                <GameBoard snapshot={snapshot} selectable={marbles} selected={marble} choices={showChoices ? choices : []}
+                  preview={preview} previewRoutes={previewRoutes} onMarble={selectMarble} onPreview={choosePreview} locked={locked} />
+              )}
+              <section className="hand-panel">
+                <h3>Your hand</h3>
+                <div className="card-hand">
+                  {snapshot.personal.hand.map((playingCard, index) => (
+                    <button key={index} className="playing-card" aria-pressed={card === index} aria-label={cardName(playingCard)}
+                      disabled={!availableCards.has(index)}
+                      onClick={() => { setCard(card === index ? undefined : index); setPreview(undefined); }}>
+                      <CardFace card={playingCard} />
+                    </button>
+                  ))}
+                </div>
+                {showChoices && <div className="move-panel">
+                  {selectedChoice ? (
+                    <button className="primary-action" onClick={() => send({ play: { revision, move: selectedChoice.move } })}>
+                      {selectedChoice.move.steps.length ? "Play selected move" : "Discard and pass"}
+                    </button>
+                  ) : <p>Choose a highlighted destination</p>}
+                  <details className="move-list">
+                    <summary>Move options ({choices.length})</summary>
+                    <ul>{choices.map(({ move, index }) => (
+                      <li key={index}>
+                        <button aria-label={`${cardName(snapshot.personal.hand[move.cardIndex])} · ${moveName(move)}`}
+                          aria-pressed={preview === index} onClick={() => choosePreview(index)}>
+                          {move.steps.length ? `Move ${index + 1} · ${cardName(snapshot.personal.hand[move.cardIndex])}` : "Discard and pass"}
+                        </button>
+                      </li>
+                    ))}</ul>
+                  </details>
+                </div>}
+              </section>
+            </div>
           )}
         </fieldset>
       )}

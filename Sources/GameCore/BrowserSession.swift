@@ -14,6 +14,7 @@ public struct BrowserRequest: Codable, Sendable {
         case respond(revision: Int, sender: UUID, accept: Bool)
         case unpair(revision: Int)
         case play(revision: Int, move: GamePlay)
+        case preview(revision: Int, index: Int)
     }
 
     public init(id: UUID = UUID(), action: Action) {
@@ -51,6 +52,7 @@ public struct BrowserSession: Sendable {
     public struct Outcome: Sendable {
         public let token: UUID?
         public let displacedConnection: UUID?
+        public var routes: [[MarblePosition]]? = nil
     }
 
     public init(code: String) { self.code = code }
@@ -58,6 +60,17 @@ public struct BrowserSession: Sendable {
     public mutating func renewAdmission(now: Date) {
         ticket = UUID()
         ticketExpires = now.addingTimeInterval(300)
+    }
+
+    /// Enroll the native player before opening the guest listener. The
+    /// embedded browser authenticates using the ordinary resume path.
+    public mutating func enrollLocalHost(name: String, now: Date, host: inout HostSession) throws -> UUID {
+        guard host.publicState().members.isEmpty else { throw BrowserSessionError.rejected }
+        let player = UUID()
+        try host.join(id: player, name: name, color: 0)
+        let token = UUID()
+        seats[token] = Seat(player: player, expires: now.addingTimeInterval(86_400), connection: nil)
+        return token
     }
 
     public var connectedPlayers: Set<UUID> {
@@ -100,6 +113,10 @@ public struct BrowserSession: Sendable {
             default:
                 guard let token = tokensByConnection[connection], let seat = seats[token],
                       now < seat.expires else { throw BrowserSessionError.unauthorized }
+                if case let .preview(revision, index) = request.action {
+                    return Outcome(token: nil, displacedConnection: nil,
+                                   routes: try host.previewRoutes(for: seat.player, revision: revision, index: index))
+                }
                 if seat.lastCommand != request.id {
                     try apply(request.action, player: seat.player, host: &host)
                     seats[token]?.lastCommand = request.id

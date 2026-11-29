@@ -25,6 +25,20 @@ xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration 
 APP=$(find /tmp/visual-build/Build/Products -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
+capture_screenshot() {
+  local output="$1"
+  local attempt
+  for attempt in 1 2 3; do
+    echo "Capturing $output (attempt $attempt)"
+    if xcrun simctl io "$UDID" screenshot "$output" && [[ -s "$output" ]]; then
+      return 0
+    fi
+    sleep 3
+  done
+  echo "Screenshot capture failed: $output" >&2
+  xcrun simctl list devices booted >&2
+  return 1
+}
 if [[ "$DEVICE" == iphone ]]; then
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   URL_FILE="$DATA/Documents/browser-fixture-url.txt"
@@ -60,27 +74,29 @@ if [[ "$DEVICE" == iphone ]]; then
   JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats || browser_result=1
   JOKERS_FIXTURE_RULES=voorhees run_browser_fixture six-native.spec.ts --six-browser-seats --voorhees || browser_result=1
   test "$browser_result" -eq 0
-fi
-capture_screenshot() {
-  local output="$1"
-  local attempt
-  for attempt in 1 2 3; do
-    echo "Capturing $output (attempt $attempt)"
-    if xcrun simctl io "$UDID" screenshot "$output" && [[ -s "$output" ]]; then
-      return 0
-    fi
-    sleep 3
+  HOST_READY="$DATA/Documents/native-host-ready.txt"
+  rm -f "$HOST_READY"
+  xcrun simctl launch "$UDID" "$BUNDLE" --host-and-play-integration
+  for ((attempt=0; attempt<40; attempt++)); do
+    [[ -s "$HOST_READY" ]] && break
+    sleep 1
   done
-  echo "Screenshot capture failed: $output" >&2
-  xcrun simctl list devices booted >&2
-  return 1
-}
+  test -s "$HOST_READY"
+  capture_screenshot "visual-review/iphone-embedded-host-lobby.png"
+  xcrun simctl terminate "$UDID" "$BUNDLE"
+fi
 for N in 3 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
   sleep 8
   capture_screenshot "visual-review/$DEVICE-gameplay-$N.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 done
+if [[ "$DEVICE" == tv ]]; then
+  xcrun simctl launch "$UDID" "$BUNDLE" --host-lobby
+  sleep 8
+  capture_screenshot "visual-review/tv-lobby.png"
+  xcrun simctl terminate "$UDID" "$BUNDLE"
+fi
 xcrun simctl launch "$UDID" "$BUNDLE"
 sleep 8
 capture_screenshot "visual-review/$DEVICE-landing.png"

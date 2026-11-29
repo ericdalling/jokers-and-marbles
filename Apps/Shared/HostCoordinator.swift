@@ -19,6 +19,8 @@ final class HostCoordinator: ObservableObject {
         let callback = approval; approval = nil; browserApproval = nil; pendingConnection = false; callback?(allow)
     }
     @Published private(set) var browserURL: URL?
+    @Published private(set) var localBrowserURL: URL?
+    private(set) var localSeatToken: UUID?
     private var browser: BrowserSession?
     #if DEBUG && targetEnvironment(simulator)
     var browserSimulatorSeats: Int?
@@ -52,14 +54,21 @@ final class HostCoordinator: ObservableObject {
         }
     }
 
-    func open() {
+    func open(localPlayerName: String? = nil) {
         do {
             transport.stop()
-            host = HostSession()
+            var room = HostSession()
             identities = [:]; tokens = [:]; usedNonces = []
             roomCode = String(format: "%06d", Int.random(in: 0...999999))
             roomSecret = UUID().uuidString + UUID().uuidString
-            browser = BrowserSession(code: roomCode)
+            var browserSession = BrowserSession(code: roomCode)
+            if let localPlayerName {
+                localSeatToken = try browserSession.enrollLocalHost(name: localPlayerName, now: Date(), host: &room)
+            } else {
+                localSeatToken = nil
+            }
+            browser = browserSession
+            host = room
             transport.host(code: roomCode)
             publish()
         } catch { self.error = String(describing: error) }
@@ -87,6 +96,7 @@ final class HostCoordinator: ObservableObject {
         transport.stop()
         pauseBrowser()
         browser = nil
+        localSeatToken = nil
         host = nil; state = nil; connectedPlayers = []; identities = [:]; tokens = [:]; roomCode = ""
     }
 
@@ -130,21 +140,33 @@ final class HostCoordinator: ObservableObject {
     }
 
 
-    func serveBrowsers(address: String) async {
+    func serveBrowsers(address: String, local: Bool = false) async {
         guard browser != nil,
               let bundle = Bundle.main.resourceURL?.appendingPathComponent("BrowserController")
         else { return }
         do {
             try await BrowserGameServer.run(
                 address: address, bundle: bundle,
-                connect: { [weak self] id in await self?.openBrowserSocket(id) },
+                connect: { [weak self] id in await self?.openBrowserSocket(id, local: local) },
                 receive: { [weak self] id, request in await self?.receiveBrowser(request, from: id) },
                 disconnect: { [weak self] id in await self?.closeBrowserSocket(id) },
-                listening: { [weak self] in await self?.renewBrowserLink(address: address) }
+                listening: { [weak self] in await self?.browserListenerReady(address: address, local: local) }
             )
         } catch {
             if !Task.isCancelled { self.error = "Browser hosting failed. Check the host IPv4 address and port." }
         }
+    }
+
+    private func browserListenerReady(address: String, local: Bool) {
+        if local, localSeatToken != nil {
+            localBrowserURL = URL(string: "http://\(address):\(BrowserGameServer.port)/?room=\(roomCode)")
+        } else if !local {
+            renewBrowserLink(address: address)
+        }
+    }
+
+    func clearGuestLink() {
+        browserURL = nil
     }
 
     func renewBrowserLink(address: String) {
@@ -163,6 +185,7 @@ final class HostCoordinator: ObservableObject {
 
     func pauseBrowser() {
         browserURL = nil
+        localBrowserURL = nil
         if browserApproval != nil { approveConnection(false) }
         for (connection, socket) in browserSockets {
             browser?.disconnect(connection)
@@ -172,8 +195,8 @@ final class HostCoordinator: ObservableObject {
         publish()
     }
 
-    private func openBrowserSocket(_ id: UUID) -> AsyncStream<BrowserGameOutput>? {
-        guard browserURL != nil, browserSockets.count < 24 else { return nil }
+    private func openBrowserSocket(_ id: UUID, local: Bool) -> AsyncStream<BrowserGameOutput>? {
+        guard (local ? localBrowserURL != nil : browserURL != nil), browserSockets.count < 24 else { return nil }
         let (stream, socket) = AsyncStream<BrowserGameOutput>.makeStream(bufferingPolicy: .bufferingNewest(32))
         browserSockets[id] = socket
         Task { [weak self] in
@@ -207,6 +230,10 @@ final class HostCoordinator: ObservableObject {
         guard let socket = browserSockets[id], var current = host, var session = browser else { return }
         do {
             let result = try session.receive(request, on: id, now: Date(), host: &current, manualAdmission: approved)
+            if let routes = result.routes {
+                socket.yield(.reply(BrowserGameReply(requestID: request.id, routes: routes)))
+                return
+            }
             browser = session
             #if DEBUG && targetEnvironment(simulator)
             if let seats = browserSimulatorSeats, seats > 1 { current.finishPresentation() }
@@ -239,7 +266,7 @@ final class HostCoordinator: ObservableObject {
             .union(host.publicState().members.filter { $0.isBot }.map { $0.id })
         for (connection, socket) in browserSockets {
             if let snapshot = browser?.snapshot(host: host, connection: connection) {
-                socket.yield(.reply(BrowserGameReply(snapshot: snapshot)))
+                socket.yield(.reply(BrowserGameReply(snapshot: snapshot, connectedPlayers: Array(connectedPlayers))))
             }
         }
         let snapshot = host.publicState()

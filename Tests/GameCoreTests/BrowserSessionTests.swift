@@ -91,3 +91,19 @@ func sixBrowserSeatsReachWinner(ruleset: Ruleset) throws {
     #expect(winningMarbles.count == 5)
     #expect(winningMarbles.allSatisfy { if case .home = $0.position { return true }; return false })
 }
+
+@Test func nativeHostEnrollsFirstAndAuthenticatesThroughTheBrowserSession() throws {
+    var host = HostSession()
+    var browser = BrowserSession(code: "123456")
+    let now = Date()
+    let token = try browser.enrollLocalHost(name: "Host", now: now, host: &host)
+    #expect(host.publicState().members.map(\.name) == ["Host"])
+    #expect(browser.connectedPlayers.isEmpty)
+    let connection = UUID()
+    #expect(browser.snapshot(host: host, connection: connection) == nil)
+    _ = try browser.receive(.init(action: .resume(token: token)), on: connection, now: now, host: &host)
+    #expect(browser.snapshot(host: host, connection: connection)?.player == host.publicState().members[0].id)
+    #expect(throws: BrowserSessionError.rejected) {
+        try browser.enrollLocalHost(name: "Duplicate", now: now, host: &host)
+    }
+}
