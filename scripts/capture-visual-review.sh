@@ -81,7 +81,14 @@ if [[ "$DEVICE" == iphone ]]; then
     [[ -s "$HOST_READY" ]] && break
     sleep 1
   done
-  test -s "$HOST_READY"
+  if [[ ! -s "$HOST_READY" ]]; then
+    echo "Embedded controller did not authenticate its local seat" >&2
+    xcrun simctl io "$UDID" screenshot visual-review/iphone-embedded-host-failure.png || true
+    xcrun simctl spawn "$UDID" log show --last 3m --info \
+      --predicate 'subsystem == "com.ericdalling.jokersandmarbles.browser"' > visual-review/embedded-host.log || true
+    cat visual-review/embedded-host.log
+    exit 1
+  fi
   capture_screenshot "visual-review/iphone-embedded-host-lobby.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 fi
