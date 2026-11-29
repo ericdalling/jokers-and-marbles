@@ -230,6 +230,10 @@ final class HostCoordinator: ObservableObject {
         guard let socket = browserSockets[id], var current = host, var session = browser else { return }
         do {
             let result = try session.receive(request, on: id, now: Date(), host: &current, manualAdmission: approved)
+            if let routes = result.routes {
+                socket.yield(.reply(BrowserGameReply(requestID: request.id, routes: routes)))
+                return
+            }
             browser = session
             #if DEBUG && targetEnvironment(simulator)
             if let seats = browserSimulatorSeats, seats > 1 { current.finishPresentation() }
@@ -262,7 +266,7 @@ final class HostCoordinator: ObservableObject {
             .union(host.publicState().members.filter { $0.isBot }.map { $0.id })
         for (connection, socket) in browserSockets {
             if let snapshot = browser?.snapshot(host: host, connection: connection) {
-                socket.yield(.reply(BrowserGameReply(snapshot: snapshot)))
+                socket.yield(.reply(BrowserGameReply(snapshot: snapshot, connectedPlayers: Array(connectedPlayers))))
             }
         }
         let snapshot = host.publicState()

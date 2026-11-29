@@ -21,10 +21,11 @@ test("native host deals a hand, accepts a move and resumes the browser seat", as
   await page.getByRole("button", { name: "Toggle ready" }).click();
   await expect(page.getByRole("heading", { name: "Your hand" })).toBeVisible();
 
-  const card = page.locator("button[aria-pressed=false]:enabled").first();
+  const card = page.locator(".playing-card:enabled").first();
   await card.click();
-  const move = page.getByRole("listitem").getByRole("button").first();
-  await move.click();
+  await page.getByText(/^Move options/).click();
+  await page.locator(".move-list li button").first().click();
+  await page.getByRole("button", { name: /^(Play selected move|Discard and pass)$/ }).first().click();
   await expect.poll(() => commands.find(command => "play" in command.action)?.id,
     { message: "The browser sent the selected move" }).toBeDefined();
   const moveID = commands.find(command => "play" in command.action)!.id.toLowerCase();

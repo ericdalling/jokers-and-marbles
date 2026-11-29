@@ -77,6 +77,12 @@ for N in 3 4 5 6; do
   xcrun simctl io "$UDID" screenshot "visual-review/$DEVICE-gameplay-$N.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 done
+if [[ "$DEVICE" == tv ]]; then
+  xcrun simctl launch "$UDID" "$BUNDLE" --host-lobby
+  sleep 8
+  xcrun simctl io "$UDID" screenshot "visual-review/tv-lobby.png"
+  xcrun simctl terminate "$UDID" "$BUNDLE"
+fi
 xcrun simctl launch "$UDID" "$BUNDLE"
 sleep 8
 xcrun simctl io "$UDID" screenshot "visual-review/$DEVICE-landing.png"

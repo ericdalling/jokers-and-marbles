@@ -208,6 +208,13 @@ public struct HostSession: Sendable {
                               legalPlays: game.activeSeat == seat && !presentingMove ? game.legalPlays() : [])
     }
 
+    func previewRoutes(for id: UUID, revision expectedRevision: Int, index: Int) throws -> [[MarblePosition]] {
+        guard expectedRevision == revision else { throw BrowserSessionError.staleRevision }
+        let personal = try privateState(for: id)
+        guard let game, personal.legalPlays.indices.contains(index) else { throw BrowserSessionError.rejected }
+        return game.movementRoutes(for: personal.legalPlays[index])
+    }
+
     public var botTurn: Bool {
         guard !presentingMove, let game, game.winner == nil, seats.indices.contains(game.activeSeat) else { return false }
         return members.contains { $0.id == seats[game.activeSeat] && $0.isBot }

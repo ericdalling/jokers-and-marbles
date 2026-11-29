@@ -161,9 +161,7 @@ struct HostModeView: View {
                 manualOverride = false
                 listenForBrowsers = true
                 host.close()
-                #if os(tvOS)
-                host.open()
-                #endif
+                close()
             }
             Button("Cancel", role: .cancel) {}
         }

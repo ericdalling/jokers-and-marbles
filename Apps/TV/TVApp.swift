@@ -3,16 +3,35 @@ import GameCore
 
 @main
 struct TVApp: App {
+    @State private var openingRoom = false
+    @FocusState private var openRoomFocused: Bool
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator)
             if VisualReviewFixture.requested {
                 if let fixture = try? VisualReviewFixture.make() { VisualHostReview(fixture: fixture) }
                 else { Text("Visual fixture failed") }
-            } else { HostModeView {} }
+            } else if CommandLine.arguments.contains("--host-lobby") { HostModeView {} }
+            else { home }
             #else
-            HostModeView {}
+            home
             #endif
+        }
+    }
+
+    @ViewBuilder private var home: some View {
+        if openingRoom {
+            HostModeView { openingRoom = false }
+        } else {
+            VStack(spacing: 30) {
+                PremiumLogo().frame(maxWidth: 720)
+                Button("Open game room") { openingRoom = true }
+                    .buttonStyle(JewelButton(color: .brown)).frame(width: 360)
+                    .focused($openRoomFocused)
+                    .scaleEffect(openRoomFocused ? 1.06 : 1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(GameBackdrop(artwork: "host-background").ignoresSafeArea())
         }
     }
 }
