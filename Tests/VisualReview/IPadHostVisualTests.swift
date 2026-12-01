@@ -24,13 +24,24 @@ final class IPadHostVisualTests: XCTestCase {
                     if baseline { app.launchArguments.append("--visual-host-baseline") }
                     app.launch()
                     let browser = app.webViews.firstMatch
-                    let turn = browser.staticTexts["Your turn"]
-                    let authenticated = turn.waitForExistence(timeout: 70)
+                    let hand = browser.staticTexts["Your hand"]
+                    let authenticated = hand.waitForExistence(timeout: 70)
                     for _ in 0..<24 {
                         let frame = browser.frame
                         if !frame.isEmpty, (frame.width > frame.height) == landscape { break }
                         Thread.sleep(forTimeInterval: 0.25)
                     }
+
+                    if !baseline && authenticated {
+                        let playerName = "Eric With A Very Long Player Name"
+                        let nameElements = browser.staticTexts.matching(identifier: playerName)
+                        let activeBadge = nameElements.element(boundBy: 1)
+                        let appeared = activeBadge.waitForExistence(timeout: 10)
+                        XCTAssertTrue(appeared && !activeBadge.frame.isEmpty && browser.frame.contains(activeBadge.frame),
+                                      "The active seat badge must fit inside the iPad viewport")
+                    }
+                    // Allow WebKit to composite the game after its accessibility tree is ready.
+                    Thread.sleep(forTimeInterval: 1)
 
                     let screenshot = XCUIScreen.main.screenshot()
                     let attachment = XCTAttachment(screenshot: screenshot)
