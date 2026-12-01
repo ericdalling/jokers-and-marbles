@@ -9,6 +9,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/prepare-approved-assets.py
+      - name: Validate connected board geometry
+        run: |
+          python3 -m venv "$RUNNER_TEMP/geometry-venv"
+          "$RUNNER_TEMP/geometry-venv/bin/pip" install shapely==2.2.0 svgpathtools==1.8.0
+          "$RUNNER_TEMP/geometry-venv/bin/python" scripts/validate-board-assemblies.py
       - uses: actions/upload-artifact@v4
         with:
           name: approved-visual-assets

@@ -32,7 +32,7 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
     ({ seat, number, position: { start: {} } })).filter(piece => seat > 1 || piece.number > 0));
   let revision = 7;
   let activeSeat = 0;
-  let seatCount = 3;
+  let seatCount = 4;
   const sockets = new Map<number, (payload: string) => void>();
 
   function snapshot(seat: number): Snapshot {
@@ -96,31 +96,53 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   if (process.env.JOKERS_VERIFY_MESH) {
     await expect(a.locator(".board-mesh")).toHaveAttribute("data-visible", "true", { timeout: 15_000 });
   }
-  for (const count of [3, 4, 5, 6]) {
+  for (const count of [4, 5, 6]) {
     seatCount = count;
     sockets.get(0)?.(JSON.stringify({ version: 1, snapshot: snapshot(0) }));
     await expect(a.locator(".board-piece")).toHaveCount(count);
-    if (process.env.JOKERS_SCREENSHOTS) {
-      await a.setViewportSize({ width: 820, height: 1180 });
-      if (process.env.JOKERS_VERIFY_MESH) {
-        await expect(a.locator(".board-mesh")).toHaveAttribute("data-visible", "true", { timeout: 15_000 });
+    await expect(a.locator(".seat-badge")).toHaveCount(count);
+    for (const [name, width, height] of [
+      ["iphone-portrait", 390, 844], ["iphone-landscape", 844, 390],
+      ["ipad-portrait", 820, 1180], ["ipad-landscape", 1180, 820], ["desktop", 1440, 900],
+    ] as const) {
+      await a.setViewportSize({ width, height });
+      const board = await a.getByTestId("interactive-board").boundingBox();
+      const hand = await card.boundingBox();
+      expect(board?.height).toBeGreaterThan(100);
+      expect(hand!.y + hand!.height).toBeLessThanOrEqual(height);
+      await expect(a.locator('.seat-badge[aria-current="true"]')).toHaveText("One");
+      await expect.poll(() => a.locator(".board-region").evaluate(region => {
+        const board = region.querySelector(".board-viewport")!.getBoundingClientRect();
+        const labels = Array.from(region.querySelectorAll(".seat-badge"), label => label.getBoundingClientRect());
+        const overlaps = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const bounds = region.getBoundingClientRect();
+        return labels.every((label, i) => !overlaps(label, board) &&
+          labels.slice(i + 1).every(other => !overlaps(label, other)) &&
+          label.left >= bounds.left && label.right <= bounds.right &&
+          label.top >= bounds.top && label.bottom <= bounds.bottom);
+      })).toBe(true);
+      if (process.env.JOKERS_SCREENSHOTS) {
+        if (process.env.JOKERS_VERIFY_MESH) {
+          await expect(a.locator(".board-mesh")).toHaveAttribute("data-visible", "true", { timeout: 15_000 });
+        }
+        await a.screenshot({ path: `${process.env.JOKERS_SCREENSHOTS}/${name}-${count}-seats.png` });
       }
-      await a.screenshot({ path: `${process.env.JOKERS_SCREENSHOTS}/board-${count}-seats.png` });
     }
   }
-  for (const [name, width, height] of [
-    ["iphone-portrait", 390, 844], ["iphone-landscape", 844, 390],
-    ["ipad-portrait", 820, 1180], ["ipad-landscape", 1180, 820],
-  ] as const) {
-    await a.setViewportSize({ width, height });
-    const board = await a.getByTestId("interactive-board").boundingBox();
-    const hand = await card.boundingBox();
-    expect(board?.height).toBeGreaterThan(100);
-    expect(hand!.y + hand!.height).toBeLessThanOrEqual(height);
-    if (process.env.JOKERS_SCREENSHOTS) {
-      await a.screenshot({ path: `${process.env.JOKERS_SCREENSHOTS}/${name}.png` });
-    }
+  await a.setViewportSize({ width: 390, height: 844 });
+  const longNames = snapshot(0);
+  longNames.room.members = longNames.room.members.map(member => ({
+    ...member, name: member.name + " With A Very Long Player Name",
+  }));
+  sockets.get(0)?.(JSON.stringify({ version: 1, snapshot: longNames }));
+  await expect(a.locator('.seat-badge[aria-current="true"]')).toHaveText(longNames.room.members[0].name);
+  await expect(a.locator('.seat-badge[aria-current="true"]')).toHaveAttribute("title", longNames.room.members[0].name);
+  expect(await a.locator(".seat-name").evaluateAll(labels => labels.some(label => label.scrollWidth > label.clientWidth))).toBe(true);
+  if (process.env.JOKERS_SCREENSHOTS) {
+    await a.screenshot({ path: `${process.env.JOKERS_SCREENSHOTS}/long-names-active.png` });
   }
+  sockets.get(0)?.(JSON.stringify({ version: 1, snapshot: snapshot(0) }));
   await a.getByRole("button", { name: "Play selected move" }).click();
   await expect(b.getByText("Your turn")).toBeVisible();
   await expect(b.getByText("Marble captured")).toBeVisible();

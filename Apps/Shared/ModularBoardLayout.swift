@@ -1,23 +1,34 @@
 import CoreGraphics
 import Foundation
+import GameCore
 
 struct ModularBoardLayout {
     let playerCount: Int
+    let centerX: CGFloat
     let centerY: CGFloat
-    let extent: CGFloat
+    let halfWidth: CGFloat
+    let halfHeight: CGFloat
 
     init?(playerCount: Int) {
-        guard (3...6).contains(playerCount) else { return nil }
         self.playerCount = playerCount
-        let halfAngle = Double.pi / Double(playerCount)
-        // Radial offsets measured against the master mesh and the full fallback outline.
-        let clearance: CGFloat = [65, 55, 50, 50][playerCount - 3]
-        centerY = CGFloat(485 / tan(halfAngle) + 128) + clearance
-        extent = CGFloat(970 / (2 * sin(halfAngle)) + 160) + clearance
+        if let assembly = BoardAssembly.forSeats(playerCount) {
+            centerX = CGFloat(assembly.centerX)
+            centerY = CGFloat(assembly.centerY)
+            halfWidth = CGFloat(assembly.halfWidth)
+            halfHeight = CGFloat(assembly.halfHeight)
+        } else if playerCount == 3 {
+            // Keep rendering existing fixed three-seat sessions.
+            centerX = 634
+            centerY = 485 / tan(.pi / 3) + 193
+            halfWidth = 970 / (2 * sin(.pi / 3)) + 225
+            halfHeight = halfWidth
+        } else {
+            return nil
+        }
     }
 
     func scale(in size: CGSize) -> CGFloat {
-        min(size.width, size.height) / (2 * extent)
+        min(size.width / (2 * halfWidth), size.height / (2 * halfHeight))
     }
 
     func angle(for seat: Int) -> Double {

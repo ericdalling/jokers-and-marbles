@@ -36,7 +36,11 @@ form label { display: grid; gap: .25rem; }
 }
 .game-heading h1 { font: 600 clamp(1.05rem, 4vw, 1.65rem) Georgia, serif; margin: 0; }
 .game-heading span { font-variant-numeric: tabular-nums; letter-spacing: .12em; font-size: .78rem; }
-.player-identity { display: flex; align-items: center; gap: .45rem; }
+.player-identity { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.game-heading .player-identity > div { min-width: 0; }
+.game-heading .player-identity .player-color { flex: none; }
+.game-heading > span { flex: none; margin-inline-start: .55rem; }
+.game-heading .player-identity strong, .game-heading .player-identity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .player-identity strong, .player-identity small { display: block; line-height: 1.1; }
 .player-identity small { font-size: .69rem; color: #e4c99e; }
 .player-color { width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 1px solid #ffffff8a;
@@ -53,16 +57,54 @@ form label { display: grid; gap: .25rem; }
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: .25rem .7rem;
   border: 1px solid #805b37; border-radius: .6rem; background: #25170fed; padding: .35rem .55rem;
 }
-.turn-panel p { margin: 0; font-size: .9rem; }
+.turn-panel p { margin: 0; font-size: .9rem; min-width: 0; overflow-wrap: anywhere; }
 .turn-panel .last-play { color: #e8c99c; font-size: .75rem; }
 .capture-feedback { color: #ffd873; font-weight: 700; }
-.board-region { min-height: 0; position: relative; display: grid; place-items: center; overflow: hidden; }
+.board-region {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+}
+.board-table {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  display: grid;
+  grid-template-rows: 2rem minmax(0, 1fr) 2rem;
+  gap: .375rem;
+}
+.board-table[data-side-rails="true"] {
+  grid-template: minmax(0, 1fr) / 6.375rem minmax(0, 1fr) 6.375rem;
+}
+.board-viewport { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; }
+.seat-rail { display: flex; gap: .35rem; padding: .16rem; min-width: 0; justify-content: space-evenly; }
+[data-side-rails="true"] .seat-rail { flex-direction: column; }
+.seat-badge {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .2rem .4rem;
+  border: 1px solid #8b6137;
+  border-radius: .45rem;
+  background: #25170fed;
+  font: 600 .84rem/1.2 Georgia, serif;
+}
+.seat-badge[aria-current="true"] { border-color: var(--marble); box-shadow: 0 0 .4rem var(--marble); }
+.seat-badge .player-color { width: .7rem; height: .7rem; flex: none; }
+.seat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-mesh { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
 .board-mesh[data-visible="true"] { visibility: visible; }
 .game-board { position: relative; width: 100%; height: 100%; max-height: 100%; display: block; }
 .piece-edge { fill: #5e371c; stroke: #27160a; stroke-width: 5; }
 .board-wordmark { font: 600 46px Georgia, serif; fill: #e1b777; opacity: .86; }
-.board-zoom { position: absolute; right: .2rem; bottom: .15rem; font-size: .72rem; min-height: 32px; }
+.board-zoom { font-size: .72rem; min-height: 32px; padding-block: .2rem; }
 .marble-target, .move-destination { cursor: pointer; }
 .marble-ring, .selected-ring, .capture-ring { fill: none; stroke: #ffdda1; stroke-width: 4; }
 .selected-ring { stroke: #fff6b9; stroke-width: 8; }

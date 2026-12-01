@@ -6,10 +6,17 @@ struct VisualReviewFixture {
     let host: HostSession
     let player: UUID
     static var requested: Bool { ProcessInfo.processInfo.arguments.contains("--visual-review") }
-    static func make() throws -> Self {
+    static var count: Int {
         let args = ProcessInfo.processInfo.arguments
-        let count = args.firstIndex(of: "--players").flatMap { args.indices.contains($0 + 1) ? Int(args[$0 + 1]) : nil } ?? 6
+        let requested = args.firstIndex(of: "--players").flatMap { args.indices.contains($0 + 1) ? Int(args[$0 + 1]) : nil } ?? 6
+        return min(6, max(3, requested))
+    }
+    static var names: [String] {
         let names = ["Eric", "Christy", "Sophie", "Isabelle", "Emma", "Charlotte"]
+        return ProcessInfo.processInfo.arguments.contains("--long-names")
+            ? names.map { $0 + " With A Very Long Player Name" } : names
+    }
+    static func make() throws -> Self {
         let ids = (0..<count).map { _ in UUID() }
         var host = try HostSession(capacity: count, individual: count % 2 != 0)
         for i in 0..<count { try host.join(id: ids[i], name: names[i], color: i) }

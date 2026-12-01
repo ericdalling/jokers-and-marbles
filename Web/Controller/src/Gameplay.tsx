@@ -30,6 +30,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   const [marble, setMarble] = useState<number>();
   const [preview, setPreview] = useState<number>();
   const [previewRoutes, setPreviewRoutes] = useState<Position[][]>();
+  const [zoom, setZoom] = useState(false);
   const [color, setColor] = useState(0);
   const socket = useRef<WebSocket>(null);
   const pendingID = useRef<string | undefined>(undefined);
@@ -197,10 +198,12 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
               }</p>
               {lastMove && <p className="last-play">Last play: {lastMove.steps.length ? "Marble moved" : "Discard and pass"}</p>}
               {bumped.length > 0 && <p aria-live="polite" className="capture-feedback" aria-label={bumped.join(" ")}>Marble captured</p>}
+                <button className="board-zoom" type="button" aria-pressed={zoom}
+                  onClick={() => setZoom(value => !value)}>{zoom ? "Fit board" : "Zoom board"}</button>
               </div>
               {snapshot.room.seats.length >= 3 && snapshot.room.seats.length <= 6 && (
                 <GameBoard snapshot={snapshot} selectable={marbles} selected={marble} choices={showChoices ? choices : []}
-                  preview={preview} previewRoutes={previewRoutes} onMarble={selectMarble} onPreview={choosePreview} locked={locked} />
+                  preview={preview} previewRoutes={previewRoutes} onMarble={selectMarble} onPreview={choosePreview} locked={locked} zoom={zoom} />
               )}
               <section className="hand-panel">
                 <h3>Your hand</h3>

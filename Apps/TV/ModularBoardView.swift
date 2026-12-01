@@ -47,7 +47,7 @@ struct ModularBoardView: View {
                 ctx.translateBy(x: size.width / 2, y: size.height / 2)
                 ctx.scaleBy(x: scale, y: scale)
                 ctx.rotate(by: .radians(layout.angle(for: seat)))
-                ctx.translateBy(x: -634, y: -layout.centerY)
+                ctx.translateBy(x: -layout.centerX, y: -layout.centerY)
                 let outline = Self.outline
                 if layer == 0 {
                 if ApprovedMeshBoard.available { continue }
@@ -256,7 +256,7 @@ struct ModularBoardView: View {
         }
         let scale = layout.scale(in: size)
         let angle = layout.angle(for: seat)
-        let x = point.x - 634, y = point.y - layout.centerY
+        let x = point.x - layout.centerX, y = point.y - layout.centerY
         let c = CGFloat(cos(angle)), s = CGFloat(sin(angle))
         let rotatedX = x * c - y * s
         let rotatedY = x * s + y * c

@@ -21,7 +21,17 @@ else
 fi
 xcrun simctl boot "$UDID" || xcrun simctl list devices booted | grep -F "$UDID"
 xcrun simctl bootstatus "$UDID" -b
-xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= build 2>&1 | tee visual-review/build.log
+BUILD_SCHEME="$SCHEME"
+BUILD_ACTION=build
+VISUAL_BASELINE_WEB_DIST=""
+if [[ "$DEVICE" == ipad ]]; then
+  BUILD_SCHEME=JokersControllerVisualReview
+  BUILD_ACTION=build-for-testing
+  if [[ -d "${BASELINE_WEB_DIST:-}" ]]; then
+    VISUAL_BASELINE_WEB_DIST="$BASELINE_WEB_DIST"
+  fi
+fi
+xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" "$BUILD_ACTION" 2>&1 | tee visual-review/build.log
 APP=$(find /tmp/visual-build/Build/Products -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
@@ -92,13 +102,31 @@ if [[ "$DEVICE" == iphone ]]; then
   capture_screenshot "visual-review/iphone-embedded-host-lobby.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 fi
-for N in 3 4 5 6; do
+for N in 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
   sleep 8
   capture_screenshot "visual-review/$DEVICE-gameplay-$N.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 done
+if [[ "$DEVICE" == ipad ]]; then
+  if [[ -n "$VISUAL_BASELINE_WEB_DIST" ]]; then
+    TEST_BUNDLE=$(find /tmp/visual-build/Build/Products -name 'JokersControllerVisualTests.xctest' -type d | head -1)
+    test -n "$TEST_BUNDLE"
+    touch "$TEST_BUNDLE/baseline-enabled"
+  fi
+  result_path=/tmp/ipad-host-visual.xcresult
+  test_result=0
+  xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" \
+    -derivedDataPath /tmp/visual-build -resultBundlePath "$result_path" -parallel-testing-enabled NO \
+    test-without-building 2>&1 | tee visual-review/ipad-host-tests.log || test_result=$?
+  xcrun xcresulttool export attachments --path "$result_path" --output-path visual-review/ipad-host
+  test "$test_result" -eq 0
+fi
 if [[ "$DEVICE" == tv ]]; then
+  xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --long-names
+  sleep 8
+  capture_screenshot "visual-review/tv-gameplay-long-names.png"
+  xcrun simctl terminate "$UDID" "$BUNDLE"
   xcrun simctl launch "$UDID" "$BUNDLE" --host-lobby
   sleep 8
   capture_screenshot "visual-review/tv-lobby.png"

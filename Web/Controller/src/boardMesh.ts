@@ -6,7 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { boardLayout } from "./boardGeometry";
 
 export async function drawBoardMesh(canvas: HTMLCanvasElement, seats: number, localSeat: number,
-  extent: number, signal: AbortSignal, ready: (visible: boolean) => void) {
+  zoom: number, signal: AbortSignal, ready: (visible: boolean) => void) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.outputColorSpace = SRGBColorSpace;
@@ -49,6 +49,7 @@ export async function drawBoardMesh(canvas: HTMLCanvasElement, seats: number, lo
 
     for (let seat = 0; seat < seats; seat++) {
       const piece = asset.scene.clone();
+      piece.position.x = (634 - layout.centerX) / 1000;
       piece.position.y = (layout.centerY - 176) / 1000;
       const pivot = new Group();
       pivot.rotation.z = -layout.angle(seat);
@@ -58,9 +59,9 @@ export async function drawBoardMesh(canvas: HTMLCanvasElement, seats: number, lo
     function render() {
       const { width, height } = canvas.getBoundingClientRect();
       if (width <= 0 || height <= 0 || signal.aborted) return;
-      const radius = extent / 1000;
-      const horizontal = radius * Math.max(1, width / height);
-      const vertical = radius * Math.max(1, height / width);
+      const scale = Math.min(width / layout.halfWidth, height / layout.halfHeight) * 1000 / zoom;
+      const horizontal = width / scale;
+      const vertical = height / scale;
       camera.left = -horizontal;
       camera.right = horizontal;
       camera.top = vertical;

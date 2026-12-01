@@ -78,8 +78,8 @@ struct HostModeView: View {
                                 }
                                 ForEach(state.members.count..<6, id: \.self) { slot in
                                     HStack {
-                                        Image(systemName: slot < 3 && !state.members.isEmpty ? "cpu" : "circle.dashed")
-                                        Text(slot < 3 && !state.members.isEmpty ? "Robot • auto-fill if needed" : "Open slot")
+                                        Image(systemName: slot < HostSession.minimumFlexibleSeats && !state.members.isEmpty ? "cpu" : "circle.dashed")
+                                        Text(slot < HostSession.minimumFlexibleSeats && !state.members.isEmpty ? "Robot • auto-fill if needed" : "Open slot")
                                         Spacer()
                                     }.padding(8).foregroundStyle(.secondary)
                                 }

@@ -23,6 +23,10 @@ final class HostCoordinator: ObservableObject {
     @Published private(set) var localBrowserURL: URL?
     private(set) var localSeatToken: UUID?
     private var browser: BrowserSession?
+    private var embeddedListener: Task<Void, Never>?
+    private var embeddedListenerRequested = false
+    private var guestListener: Task<Void, Never>?
+    private var guestListenerAddress: String?
     #if DEBUG && targetEnvironment(simulator)
     var browserSimulatorSeats: Int?
     #endif
@@ -64,7 +68,22 @@ final class HostCoordinator: ObservableObject {
             roomSecret = UUID().uuidString + UUID().uuidString
             var browserSession = BrowserSession(code: roomCode)
             if let localPlayerName {
+                #if DEBUG && targetEnvironment(simulator)
+                if CommandLine.arguments.contains("--visual-host") {
+                    localSeatToken = try browserSession.enrollLocalHost(name: VisualReviewFixture.names[0], now: Date(), host: &room)
+                    for seat in 1..<VisualReviewFixture.count {
+                        try room.join(id: UUID(), name: VisualReviewFixture.names[seat], color: seat)
+                    }
+                    for member in room.publicState().members { try room.ready(id: member.id, value: true) }
+                    try room.start(seed: 42)
+                    Logger(subsystem: "com.ericdalling.jokersandmarbles.browser", category: "fixture")
+                        .info("Seeded the iPad host game")
+                } else {
+                    localSeatToken = try browserSession.enrollLocalHost(name: localPlayerName, now: Date(), host: &room)
+                }
+                #else
                 localSeatToken = try browserSession.enrollLocalHost(name: localPlayerName, now: Date(), host: &room)
+                #endif
             } else {
                 localSeatToken = nil
             }
@@ -141,10 +160,44 @@ final class HostCoordinator: ObservableObject {
     }
 
 
+    /// Keep the loopback listener tied to the room rather than to a transient
+    /// SwiftUI task. A new listener waits for any cancelled one to release its port.
+    func setEmbeddedBrowserRunning(_ running: Bool) {
+        guard embeddedListenerRequested != running else { return }
+        embeddedListenerRequested = running
+        let previous = embeddedListener
+        previous?.cancel()
+        guard running else { return }
+        embeddedListener = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled, let self else { return }
+            await self.serveBrowsers(address: "127.0.0.1", local: true)
+        }
+    }
+
+    func setGuestBrowserAddress(_ address: String?) {
+        guard guestListenerAddress != address else { return }
+        guestListenerAddress = address
+        browserURL = nil
+        let previous = guestListener
+        previous?.cancel()
+        guard let address else { return }
+        guestListener = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled, let self else { return }
+            await self.serveBrowsers(address: address)
+        }
+    }
+
     func serveBrowsers(address: String, local: Bool = false) async {
-        guard browser != nil,
-              let bundle = Bundle.main.resourceURL?.appendingPathComponent("BrowserController")
-        else { return }
+        guard browser != nil, let resources = Bundle.main.resourceURL else { return }
+        var folder = "BrowserController"
+        #if DEBUG && targetEnvironment(simulator)
+        if local && CommandLine.arguments.contains("--visual-host-baseline") {
+            folder = "BrowserControllerBaseline"
+        }
+        #endif
+        let bundle = resources.appendingPathComponent(folder)
         do {
             try await BrowserGameServer.run(
                 address: address, port: local ? BrowserGameServer.embeddedPort : BrowserGameServer.port, bundle: bundle,
@@ -165,17 +218,13 @@ final class HostCoordinator: ObservableObject {
     }
 
     private func browserListenerReady(address: String, local: Bool) {
-        if local, localSeatToken != nil {
+        if local, embeddedListenerRequested, localSeatToken != nil {
             localBrowserURL = URL(string: "http://\(address):\(BrowserGameServer.embeddedPort)/?room=\(roomCode)")
             Logger(subsystem: "com.ericdalling.jokersandmarbles.browser", category: "listener")
                 .info("Embedded listener ready")
         } else if !local {
             renewBrowserLink(address: address)
         }
-    }
-
-    func clearGuestLink() {
-        browserURL = nil
     }
 
     func renewBrowserLink(address: String) {
@@ -193,6 +242,8 @@ final class HostCoordinator: ObservableObject {
     }
 
     func pauseBrowser() {
+        setEmbeddedBrowserRunning(false)
+        setGuestBrowserAddress(nil)
         browserURL = nil
         localBrowserURL = nil
         if browserApproval != nil { approveConnection(false) }
@@ -246,7 +297,7 @@ final class HostCoordinator: ObservableObject {
             browser = session
             #if DEBUG && targetEnvironment(simulator)
             if let token = result.token, token == localSeatToken,
-               CommandLine.arguments.contains("--host-and-play-integration"),
+               CommandLine.arguments.contains("--host-and-play-integration") || CommandLine.arguments.contains("--visual-host"),
                let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
                 try? "Local browser seat authenticated".write(
                     to: directory.appendingPathComponent("native-host-ready.txt"), atomically: true, encoding: .utf8)

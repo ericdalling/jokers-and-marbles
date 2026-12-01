@@ -4,7 +4,7 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator)
-            if CommandLine.arguments.contains("--host-and-play-integration") {
+            if CommandLine.arguments.contains("--host-and-play-integration") || CommandLine.arguments.contains("--visual-host") {
                 HostAndPlayView {}
             } else if CommandLine.arguments.contains("--browser-integration") {
                 BrowserGameSimulatorFixture()

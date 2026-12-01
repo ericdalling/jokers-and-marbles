@@ -54,17 +54,18 @@ jobs:
         run: |
           brew install xcodegen
           python3 -m venv "$RUNNER_TEMP/branding-venv"
-          "$RUNNER_TEMP/branding-venv/bin/pip" install Pillow==11.3.0
+          "$RUNNER_TEMP/branding-venv/bin/pip" install Pillow==11.3.0 cryptography==46.0.3
           "$RUNNER_TEMP/branding-venv/bin/python" scripts/generate_branding.py
           xcodegen generate
       - name: Test manual releases
         if: github.event_name == 'workflow_dispatch'
         run: swift test
-      - name: Archive and upload to TestFlight
+      - name: Archive, upload and verify TestFlight
         env:
           ASC_API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
           ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          TESTFLIGHT_VERIFY_PYTHON: ${{ runner.temp }}/branding-venv/bin/python
           TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           SCHEME: ${{ matrix.scheme }}
           PLATFORM: ${{ matrix.platform }}
