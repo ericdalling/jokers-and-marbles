@@ -72,6 +72,8 @@ final class HostCoordinator: ObservableObject {
                     }
                     for member in room.publicState().members { try room.ready(id: member.id, value: true) }
                     try room.start(seed: 42)
+                    Logger(subsystem: "com.ericdalling.jokersandmarbles.browser", category: "fixture")
+                        .info("Seeded the iPad host game")
                 } else {
                     localSeatToken = try browserSession.enrollLocalHost(name: localPlayerName, now: Date(), host: &room)
                 }

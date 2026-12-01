@@ -101,17 +101,24 @@ done
 if [[ "$DEVICE" == ipad ]]; then
   capture_ipad_host() {
     local prefix="$1"
-    local ready orientation seats output
+    local ready orientation seats output attempt
     ready="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/native-host-ready.txt"
     for orientation in portrait landscape; do
       for seats in 4 5 6; do
         rm -f "$ready"
         xcrun simctl launch "$UDID" "$BUNDLE" --visual-host --players "$seats" "--$orientation" --long-names
-        for ((attempt=0; attempt<30; attempt++)); do
+        for ((attempt=0; attempt<70; attempt++)); do
           [[ -s "$ready" ]] && break
           sleep 1
         done
-        test -s "$ready"
+        if [[ ! -s "$ready" ]]; then
+          echo "iPad host seat did not authenticate for $prefix with $seats seats in $orientation" >&2
+          capture_screenshot "visual-review/$prefix-$seats-$orientation-failure.png" || true
+          xcrun simctl spawn "$UDID" log show --last 4m --info \
+            --predicate '(subsystem == "com.ericdalling.jokersandmarbles.browser") OR (process == "JokersController" AND eventMessage CONTAINS[c] "orientation")' > visual-review/ipad-host.log || true
+          cat visual-review/ipad-host.log
+          return 1
+        fi
         sleep 3
         output="visual-review/$prefix-$seats-$orientation.png"
         capture_screenshot "$output"
