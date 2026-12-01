@@ -34,6 +34,11 @@ targets:
           DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/BrowserController"
           mkdir -p "$DEST"
           rsync -a --delete "$WEB_DIST/" "$DEST/"
+          if [ "${CONFIGURATION:-}" = Debug ] && [ -n "${VISUAL_BASELINE_WEB_DIST:-}" ]; then
+            BASELINE_DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/BrowserControllerBaseline"
+            mkdir -p "$BASELINE_DEST"
+            rsync -a --delete "$VISUAL_BASELINE_WEB_DIST/" "$BASELINE_DEST/"
+          fi
         basedOnDependencyAnalysis: false
         basedOnDependencyAnalysis: false
     dependencies:
@@ -112,6 +117,17 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
+  JokersControllerVisualTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests/VisualReview]
+    dependencies:
+      - target: JokersController
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.ericdalling.jokersandmarbles.visualtests
+        TEST_TARGET_NAME: JokersController
 schemes:
   JokersController:
     build:
@@ -121,3 +137,10 @@ schemes:
     build:
       targets:
         JokersTV: all
+  JokersControllerVisualReview:
+    build:
+      targets:
+        JokersController: all
+        JokersControllerVisualTests: [test]
+    test:
+      targets: [JokersControllerVisualTests]

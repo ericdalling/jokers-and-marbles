@@ -21,7 +21,17 @@ else
 fi
 xcrun simctl boot "$UDID" || xcrun simctl list devices booted | grep -F "$UDID"
 xcrun simctl bootstatus "$UDID" -b
-xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= build 2>&1 | tee visual-review/build.log
+BUILD_SCHEME="$SCHEME"
+BUILD_ACTION=build
+VISUAL_BASELINE_WEB_DIST=""
+if [[ "$DEVICE" == ipad ]]; then
+  BUILD_SCHEME=JokersControllerVisualReview
+  BUILD_ACTION=build-for-testing
+  if [[ -d "${BASELINE_WEB_DIST:-}" ]]; then
+    VISUAL_BASELINE_WEB_DIST="$BASELINE_WEB_DIST"
+  fi
+fi
+xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" "$BUILD_ACTION" 2>&1 | tee visual-review/build.log
 APP=$(find /tmp/visual-build/Build/Products -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
@@ -99,48 +109,18 @@ for N in 4 5 6; do
   xcrun simctl terminate "$UDID" "$BUNDLE"
 done
 if [[ "$DEVICE" == ipad ]]; then
-  capture_ipad_host() {
-    local prefix="$1"
-    local ready orientation seats output attempt
-    ready="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/native-host-ready.txt"
-    for orientation in portrait landscape; do
-      for seats in 4 5 6; do
-        rm -f "$ready"
-        xcrun simctl launch "$UDID" "$BUNDLE" --visual-host --players "$seats" "--$orientation" --long-names
-        for ((attempt=0; attempt<70; attempt++)); do
-          [[ -s "$ready" ]] && break
-          sleep 1
-        done
-        if [[ ! -s "$ready" ]]; then
-          echo "iPad host seat did not authenticate for $prefix with $seats seats in $orientation" >&2
-          capture_screenshot "visual-review/$prefix-$seats-$orientation-failure.png" || true
-          xcrun simctl spawn "$UDID" log show --last 4m --info \
-            --predicate '(subsystem == "com.ericdalling.jokersandmarbles.browser") OR (process == "JokersController" AND eventMessage CONTAINS[c] "orientation")' > visual-review/ipad-host.log || true
-          cat visual-review/ipad-host.log
-          return 1
-        fi
-        sleep 3
-        output="visual-review/$prefix-$seats-$orientation.png"
-        capture_screenshot "$output"
-        python3 - "$output" "$orientation" <<'PYTHON'
-import struct, sys
-with open(sys.argv[1], "rb") as image:
-    width, height = struct.unpack(">II", image.read(24)[16:])
-if (width > height) != (sys.argv[2] == "landscape"):
-    raise SystemExit(f"iPad screenshot has the wrong orientation: {width}x{height}")
-PYTHON
-        xcrun simctl terminate "$UDID" "$BUNDLE"
-      done
-    done
-  }
-  capture_ipad_host ipad-host
-  if [[ -d "${BASELINE_WEB_DIST:-}" ]]; then
-    # The host shell is shared between both captures. Swap only the bundled browser
-    # build to compare the same native host route, game seed and viewport.
-    rsync -a --delete "$BASELINE_WEB_DIST/" "$APP/BrowserController/"
-    xcrun simctl install "$UDID" "$APP"
-    capture_ipad_host ipad-host-before
+  if [[ -n "$VISUAL_BASELINE_WEB_DIST" ]]; then
+    TEST_BUNDLE=$(find /tmp/visual-build/Build/Products -name 'JokersControllerVisualTests.xctest' -type d | head -1)
+    test -n "$TEST_BUNDLE"
+    touch "$TEST_BUNDLE/baseline-enabled"
   fi
+  result_path=/tmp/ipad-host-visual.xcresult
+  test_result=0
+  xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" \
+    -derivedDataPath /tmp/visual-build -resultBundlePath "$result_path" -parallel-testing-enabled NO \
+    test-without-building 2>&1 | tee visual-review/ipad-host-tests.log || test_result=$?
+  xcrun xcresulttool export attachments --path "$result_path" --output-path visual-review/ipad-host
+  test "$test_result" -eq 0
 fi
 if [[ "$DEVICE" == tv ]]; then
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --long-names

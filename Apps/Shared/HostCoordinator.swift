@@ -174,9 +174,14 @@ final class HostCoordinator: ObservableObject {
     }
 
     func serveBrowsers(address: String, local: Bool = false) async {
-        guard browser != nil,
-              let bundle = Bundle.main.resourceURL?.appendingPathComponent("BrowserController")
-        else { return }
+        guard browser != nil, let resources = Bundle.main.resourceURL else { return }
+        var folder = "BrowserController"
+        #if DEBUG && targetEnvironment(simulator)
+        if local && CommandLine.arguments.contains("--visual-host-baseline") {
+            folder = "BrowserControllerBaseline"
+        }
+        #endif
+        let bundle = resources.appendingPathComponent(folder)
         do {
             try await BrowserGameServer.run(
                 address: address, port: local ? BrowserGameServer.embeddedPort : BrowserGameServer.port, bundle: bundle,

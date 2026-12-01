@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 @main struct ControllerApp: App {
     @State private var hosting = false
     var body: some Scene {
@@ -7,14 +6,6 @@ import UIKit
             #if DEBUG && targetEnvironment(simulator)
             if CommandLine.arguments.contains("--host-and-play-integration") || CommandLine.arguments.contains("--visual-host") {
                 HostAndPlayView {}
-                    .task {
-                        if CommandLine.arguments.contains("--visual-host") {
-                            try? await Task.sleep(for: .milliseconds(500))
-                            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-                            let orientation: UIInterfaceOrientationMask = CommandLine.arguments.contains("--landscape") ? .landscapeRight : .portrait
-                            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: orientation))
-                        }
-                    }
             } else if CommandLine.arguments.contains("--browser-integration") {
                 BrowserGameSimulatorFixture()
             } else if VisualReviewFixture.requested {
