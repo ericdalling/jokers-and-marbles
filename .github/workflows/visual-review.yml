@@ -27,6 +27,15 @@ jobs:
       - name: Build browser controller
         working-directory: Web/Controller
         run: npm ci && npm run build
+      - name: Build the base browser controller for iPad host comparisons
+        if: matrix.device == 'ipad' && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/visual-baseline" "$BASE_SHA"
+          npm --prefix "$RUNNER_TEMP/visual-baseline/Web/Controller" ci
+          npm --prefix "$RUNNER_TEMP/visual-baseline/Web/Controller" run build
       - run: brew install xcodegen
       - name: Generate project
         run: |
@@ -35,6 +44,7 @@ jobs:
       - name: Build and capture production views
         env:
           DEVICE: ${{ matrix.device }}
+          BASELINE_WEB_DIST: ${{ runner.temp }}/visual-baseline/Web/Controller/dist
         run: bash scripts/capture-visual-review.sh
       - uses: actions/upload-artifact@v4
         if: always()

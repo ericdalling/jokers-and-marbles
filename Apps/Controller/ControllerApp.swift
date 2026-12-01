@@ -8,10 +8,11 @@ import UIKit
             if CommandLine.arguments.contains("--host-and-play-integration") || CommandLine.arguments.contains("--visual-host") {
                 HostAndPlayView {}
                     .task {
-                        if CommandLine.arguments.contains("--landscape") {
+                        if CommandLine.arguments.contains("--visual-host") {
                             try? await Task.sleep(for: .milliseconds(500))
                             let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-                            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+                            let orientation: UIInterfaceOrientationMask = CommandLine.arguments.contains("--landscape") ? .landscapeRight : .portrait
+                            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: orientation))
                         }
                     }
             } else if CommandLine.arguments.contains("--browser-integration") {

@@ -259,7 +259,7 @@ final class HostCoordinator: ObservableObject {
             browser = session
             #if DEBUG && targetEnvironment(simulator)
             if let token = result.token, token == localSeatToken,
-               CommandLine.arguments.contains("--host-and-play-integration"),
+               CommandLine.arguments.contains("--host-and-play-integration") || CommandLine.arguments.contains("--visual-host"),
                let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
                 try? "Local browser seat authenticated".write(
                     to: directory.appendingPathComponent("native-host-ready.txt"), atomically: true, encoding: .utf8)

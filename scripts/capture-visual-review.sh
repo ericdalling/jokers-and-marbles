@@ -99,14 +99,41 @@ for N in 4 5 6; do
   xcrun simctl terminate "$UDID" "$BUNDLE"
 done
 if [[ "$DEVICE" == ipad ]]; then
-  for ORIENTATION in portrait landscape; do
-    for N in 4 5 6; do
-      xcrun simctl launch "$UDID" "$BUNDLE" --visual-host --players "$N" "--$ORIENTATION" --long-names
-      sleep 8
-      capture_screenshot "visual-review/ipad-host-$N-$ORIENTATION.png"
-      xcrun simctl terminate "$UDID" "$BUNDLE"
+  capture_ipad_host() {
+    local prefix="$1"
+    local ready orientation seats output
+    ready="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/Documents/native-host-ready.txt"
+    for orientation in portrait landscape; do
+      for seats in 4 5 6; do
+        rm -f "$ready"
+        xcrun simctl launch "$UDID" "$BUNDLE" --visual-host --players "$seats" "--$orientation" --long-names
+        for ((attempt=0; attempt<30; attempt++)); do
+          [[ -s "$ready" ]] && break
+          sleep 1
+        done
+        test -s "$ready"
+        sleep 3
+        output="visual-review/$prefix-$seats-$orientation.png"
+        capture_screenshot "$output"
+        python3 - "$output" "$orientation" <<'PYTHON'
+import struct, sys
+with open(sys.argv[1], "rb") as image:
+    width, height = struct.unpack(">II", image.read(24)[16:])
+if (width > height) != (sys.argv[2] == "landscape"):
+    raise SystemExit(f"iPad screenshot has the wrong orientation: {width}x{height}")
+PYTHON
+        xcrun simctl terminate "$UDID" "$BUNDLE"
+      done
     done
-  done
+  }
+  capture_ipad_host ipad-host
+  if [[ -d "${BASELINE_WEB_DIST:-}" ]]; then
+    # The host shell is shared between both captures. Swap only the bundled browser
+    # build to compare the same native host route, game seed and viewport.
+    rsync -a --delete "$BASELINE_WEB_DIST/" "$APP/BrowserController/"
+    xcrun simctl install "$UDID" "$APP"
+    capture_ipad_host ipad-host-before
+  fi
 fi
 if [[ "$DEVICE" == tv ]]; then
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --long-names
