@@ -68,7 +68,7 @@ struct HostAndPlayView: View {
             }
         }
         .task(id: running) {
-            if running { await host.serveBrowsers(address: "127.0.0.1", local: true) }
+            host.setEmbeddedBrowserRunning(running)
         }
         .task(id: lanAddress) {
             host.clearGuestLink()

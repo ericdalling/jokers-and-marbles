@@ -23,6 +23,8 @@ final class HostCoordinator: ObservableObject {
     @Published private(set) var localBrowserURL: URL?
     private(set) var localSeatToken: UUID?
     private var browser: BrowserSession?
+    private var embeddedListener: Task<Void, Never>?
+    private var embeddedListenerRequested = false
     #if DEBUG && targetEnvironment(simulator)
     var browserSimulatorSeats: Int?
     #endif
@@ -156,6 +158,21 @@ final class HostCoordinator: ObservableObject {
     }
 
 
+    /// Keep the loopback listener tied to the room rather than to a transient
+    /// SwiftUI task. A new listener waits for any cancelled one to release its port.
+    func setEmbeddedBrowserRunning(_ running: Bool) {
+        guard embeddedListenerRequested != running else { return }
+        embeddedListenerRequested = running
+        let previous = embeddedListener
+        previous?.cancel()
+        guard running else { return }
+        embeddedListener = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled, let self else { return }
+            await self.serveBrowsers(address: "127.0.0.1", local: true)
+        }
+    }
+
     func serveBrowsers(address: String, local: Bool = false) async {
         guard browser != nil,
               let bundle = Bundle.main.resourceURL?.appendingPathComponent("BrowserController")
@@ -180,7 +197,7 @@ final class HostCoordinator: ObservableObject {
     }
 
     private func browserListenerReady(address: String, local: Bool) {
-        if local, localSeatToken != nil {
+        if local, embeddedListenerRequested, localSeatToken != nil {
             localBrowserURL = URL(string: "http://\(address):\(BrowserGameServer.embeddedPort)/?room=\(roomCode)")
             Logger(subsystem: "com.ericdalling.jokersandmarbles.browser", category: "listener")
                 .info("Embedded listener ready")
@@ -208,6 +225,7 @@ final class HostCoordinator: ObservableObject {
     }
 
     func pauseBrowser() {
+        setEmbeddedBrowserRunning(false)
         browserURL = nil
         localBrowserURL = nil
         if browserApproval != nil { approveConnection(false) }
