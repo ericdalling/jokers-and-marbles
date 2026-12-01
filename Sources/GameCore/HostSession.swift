@@ -164,11 +164,13 @@ public struct HostSession: Sendable {
         revision += 1
     }
 
+    public static let minimumFlexibleSeats = 4
+
     public mutating func start(seed: UInt64) throws {
         guard game == nil else { throw HostSessionError.alreadyStarted }
         guard !members.isEmpty, members.allSatisfy({ $0.ready }) else { throw HostSessionError.notReady }
         if flexible {
-            capacity = max(3, members.count)
+            capacity = max(Self.minimumFlexibleSeats, members.count)
             while members.count < capacity {
                 guard let color = (0..<6).first(where: { c in !members.contains { $0.color == c } }) else { throw HostSessionError.unavailable }
                 members.append(LobbyMember(id: UUID(), name: "Robot \(members.filter { $0.isBot }.count + 1)", color: color, ready: true, partner: nil, isBot: true))

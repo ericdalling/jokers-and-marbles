@@ -92,13 +92,27 @@ if [[ "$DEVICE" == iphone ]]; then
   capture_screenshot "visual-review/iphone-embedded-host-lobby.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 fi
-for N in 3 4 5 6; do
+for N in 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
   sleep 8
   capture_screenshot "visual-review/$DEVICE-gameplay-$N.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
 done
+if [[ "$DEVICE" == ipad ]]; then
+  for ORIENTATION in portrait landscape; do
+    for N in 4 5 6; do
+      xcrun simctl launch "$UDID" "$BUNDLE" --visual-host --players "$N" "--$ORIENTATION" --long-names
+      sleep 8
+      capture_screenshot "visual-review/ipad-host-$N-$ORIENTATION.png"
+      xcrun simctl terminate "$UDID" "$BUNDLE"
+    done
+  done
+fi
 if [[ "$DEVICE" == tv ]]; then
+  xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --long-names
+  sleep 8
+  capture_screenshot "visual-review/tv-gameplay-long-names.png"
+  xcrun simctl terminate "$UDID" "$BUNDLE"
   xcrun simctl launch "$UDID" "$BUNDLE" --host-lobby
   sleep 8
   capture_screenshot "visual-review/tv-lobby.png"

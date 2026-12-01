@@ -21,3 +21,25 @@ All ten regular polygon visual previews (3 through 12 players) are approved. Eac
 MVP gameplay, board rendering and tests cover 3, 4, 5 and 6 players. Seven through twelve are approved visual designs only and deferred. Six-player default retains three opposite-seat partnerships. Approved competition modes: 3 and 5 players individual; 4 players individual or two teams of two; 6 players individual or three teams of two. Default is six players with three opposite-seat partnerships. Deck requirements for non-default player counts remain to be confirmed.
 
 MVP scope approved and locked. Do not expand beyond six players without explicit approval.
+
+## Production four-piece minimum
+
+New flexible rooms use four to six occupied seats. At start, robots fill spare
+seats in individual rooms with fewer than four humans. The simulator-only
+and fixed-capacity legacy three-seat sessions keep their existing view and rules.
+
+The shared [assembly coordinates](../../Sources/GameCore/Resources/board-assemblies.json)
+define rigid transforms in master SVG units. The 4-, 5-, and 6-piece layouts use
+regular rotations of 90°, 72°, and 60°. For each angle, the radial distance was
+solved at first non-intersecting contact of both approved footprints. The
+tangential offset was optimized to shorten the distance from track hole 16 on one
+piece to hole 0 on the next. The tiny clearance accommodates differences between
+the GLB tessellation and the SVG curves. The approved rounded ends meet at the
+seams and leave the natural recesses around those joins. The seam step is longer
+than the straight-row hole pitch and consumes one move in the existing track.
+
+`scripts/validate-board-assemblies.py` checks the actual SVG and GLB assets,
+including all pairwise overlaps, cyclic seams, projection bounds and recess
+alignment. The browser and native views read the same coordinates, reserve
+identity rails before sizing the board, and keep the board stationary as the turn
+advances.

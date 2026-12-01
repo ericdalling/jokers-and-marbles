@@ -64,7 +64,20 @@ final class HostCoordinator: ObservableObject {
             roomSecret = UUID().uuidString + UUID().uuidString
             var browserSession = BrowserSession(code: roomCode)
             if let localPlayerName {
+                #if DEBUG && targetEnvironment(simulator)
+                if CommandLine.arguments.contains("--visual-host") {
+                    localSeatToken = try browserSession.enrollLocalHost(name: VisualReviewFixture.names[0], now: Date(), host: &room)
+                    for seat in 1..<VisualReviewFixture.count {
+                        try room.join(id: UUID(), name: VisualReviewFixture.names[seat], color: seat)
+                    }
+                    for member in room.publicState().members { try room.ready(id: member.id, value: true) }
+                    try room.start(seed: 42)
+                } else {
+                    localSeatToken = try browserSession.enrollLocalHost(name: localPlayerName, now: Date(), host: &room)
+                }
+                #else
                 localSeatToken = try browserSession.enrollLocalHost(name: localPlayerName, now: Date(), host: &room)
+                #endif
             } else {
                 localSeatToken = nil
             }

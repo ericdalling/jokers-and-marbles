@@ -1,3 +1,4 @@
+import assemblies from "../../../Sources/GameCore/Resources/board-assemblies.json";
 import master from "../../../docs/design/modular-board-v1.svg?raw";
 import type { Marble, Position } from "./wire";
 
@@ -12,15 +13,16 @@ export const home = holes.slice(17, 22);
 export const start = holes.slice(22);
 
 export function boardLayout(seats: number, localSeat = 0) {
-  const halfAngle = Math.PI / seats;
-  // Same master SVG units, radial clearances and track offset as ModularBoardView.
-  const clearance = [65, 55, 50, 50][seats - 3];
-  const centerY = 485 / Math.tan(halfAngle) + 128 + clearance;
-  const extent = 970 / (2 * Math.sin(halfAngle)) + 160 + clearance;
+  const legacyExtent = 970 / (2 * Math.sin(Math.PI / 3)) + 225;
+  const assembly = assemblies[String(seats) as keyof typeof assemblies] ?? {
+    centerX: 634, centerY: 485 / Math.tan(Math.PI / 3) + 193,
+    halfWidth: legacyExtent, halfHeight: legacyExtent,
+  };
+  const { centerX, centerY } = assembly;
   const angle = (seat: number) => Math.PI + (seat - localSeat) * 2 * Math.PI / seats;
 
   function point(piece: number, hole: Point): Point {
-    const x = hole.x - 634;
+    const x = hole.x - centerX;
     const y = hole.y - centerY;
     const radians = angle(piece);
     return {
@@ -36,7 +38,7 @@ export function boardLayout(seats: number, localSeat = 0) {
     return point(Math.floor(shifted / 17) % seats, track[shifted % 17]);
   }
 
-  return { angle, centerY, extent, marblePosition, point };
+  return { ...assembly, angle, marblePosition, point };
 }
 
 export function movementFrames(layout: ReturnType<typeof boardLayout>, marble: Marble, index: number,

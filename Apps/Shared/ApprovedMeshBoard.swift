@@ -102,7 +102,7 @@ struct ApprovedMeshBoard: View {
             let colorIndex = seatColors.indices.contains(seat) ? seatColors[seat] : seat
             guard let piece = asset.piece(color: palette[colorIndex % palette.count]) else { return nil }
             // Master mesh x=(SVG x-634)/1000, y=(176-SVG y)/1000.
-            piece.position = SCNVector3(0, Float((layout.centerY - 176) / 1000), 0)
+            piece.position = SCNVector3(Float((634 - layout.centerX) / 1000), Float((layout.centerY - 176) / 1000), 0)
             let pivot = SCNNode()
             pivot.eulerAngles.z = Float(-layout.angle(for: seat))
             pivot.addChildNode(piece)
@@ -178,7 +178,7 @@ private struct TransparentBoardScene: UIViewRepresentable {
         let scale = layout.scale(in: size)
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        view.pointOfView?.camera?.orthographicScale = Double(layout.extent) / 1000 * max(1, Double(size.height / size.width))
+        view.pointOfView?.camera?.orthographicScale = Double(size.height / (2 * scale * 1000))
         while coordinator.nodes.count > marbles.count {
             coordinator.nodes.removeLast().removeFromParentNode()
         }

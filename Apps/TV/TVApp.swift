@@ -71,34 +71,30 @@ private struct BoardPreviewScreen: View {
                 Text(game == nil ? "Gameplay preview" : "Local engine test • automatic legal moves • controllers pending").font(.caption)
                 if game != nil { Text("Up next: " + names[(active + 1) % count]).font(.headline) }
                 if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(.red) }
-                GeometryReader { proxy in
-                    let side = min(proxy.size.height, proxy.size.width * 0.65)
-                    ZStack {
-                        ModularBoardView(playerCount: count, activePlayer: active, gameMarbles: game?.marbles)
-                            .frame(width: side, height: side)
-                        HStack(spacing: 18) {
-                            card("▧", label: game.map { "Draw: \($0.drawCount)" } ?? "Draw pile", color: .blue)
-                            card(game == nil ? "9♥" : face(game?.topDiscard), label: "Discard pile", color: .red)
-                        }
-                        ForEach(0..<count, id: \.self) { seat in
-                            let angle = Double.pi / 2 + Double(seat) * 2 * Double.pi / Double(count)
-                            VStack(spacing: 3) {
-                                Image(systemName: "person.crop.circle.fill").font(.title2)
-                                Text(names[seat]).font(.headline)
-                                Text("\(game?.handCount(for: seat) ?? 5) cards").font(.caption)
+                if let layout = ModularBoardLayout(playerCount: count) {
+                    BoardWithSeatPanels(layout: layout) {
+                        ZStack {
+                            ModularBoardView(playerCount: count, activePlayer: active, gameMarbles: game?.marbles)
+                            HStack(spacing: 18) {
+                                card("▧", label: game.map { "Draw: \($0.drawCount)" } ?? "Draw pile", color: .blue)
+                                card(game == nil ? "9♥" : face(game?.topDiscard), label: "Discard pile", color: .red)
                             }
-                            .foregroundStyle(.white)
-                            .padding(10)
-                            .background(colors[seat].opacity(seat == active ? 0.8 : 0.35), in: RoundedRectangle(cornerRadius: 18))
-                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(seat == active ? colors[seat] : .clear, lineWidth: 3))
-                            .position(x: proxy.size.width / 2 + CGFloat(cos(angle)) * side * 0.68,
-                                      y: proxy.size.height / 2 + CGFloat(sin(angle)) * side * 0.40)
                         }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } panel: { seat in
+                        HStack(spacing: 6) {
+                            Image(systemName: "person.crop.circle.fill")
+                            Text(names[seat]).lineLimit(1)
+                            Text("\(game?.handCount(for: seat) ?? 5) cards").font(.caption).lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(6)
+                        .background(colors[seat].opacity(seat == active ? 0.8 : 0.35), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(seat == active ? colors[seat] : .clear, lineWidth: 2))
+                    }
                 }
                 HStack {
                     if game == nil {
-                        ForEach(3...6, id: \.self) { n in
+                        ForEach(4...6, id: \.self) { n in
                             Button("\(n) players") { count = n; previewActive = 0 }
                         }
                         if count % 2 == 0 {

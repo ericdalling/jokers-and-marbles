@@ -1,11 +1,19 @@
 import SwiftUI
+import UIKit
 @main struct ControllerApp: App {
     @State private var hosting = false
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator)
-            if CommandLine.arguments.contains("--host-and-play-integration") {
+            if CommandLine.arguments.contains("--host-and-play-integration") || CommandLine.arguments.contains("--visual-host") {
                 HostAndPlayView {}
+                    .task {
+                        if CommandLine.arguments.contains("--landscape") {
+                            try? await Task.sleep(for: .milliseconds(500))
+                            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+                            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+                        }
+                    }
             } else if CommandLine.arguments.contains("--browser-integration") {
                 BrowserGameSimulatorFixture()
             } else if VisualReviewFixture.requested {
