@@ -38,4 +38,6 @@ xcodebuild -exportArchive -archivePath "$archive" -exportPath "$tmp/export" \
   -exportOptionsPlist "$tmp/export.plist" -allowProvisioningUpdates \
   -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" \
   -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-echo "Upload command succeeded for $SCHEME build $build_number; Apple processing and tester access remain to be verified."
+echo "Upload command succeeded for $SCHEME build $build_number."
+version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")"
+"${TESTFLIGHT_VERIFY_PYTHON:-python3}" scripts/verify-testflight.py "$key" "$BUNDLE_ID" "$version" "$build_number"
