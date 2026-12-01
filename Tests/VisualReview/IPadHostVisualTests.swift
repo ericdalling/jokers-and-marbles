@@ -38,6 +38,7 @@ final class IPadHostVisualTests: XCTestCase {
                     attachment.lifetime = .keepAlways
                     add(attachment)
                     XCTAssertTrue(authenticated, "The embedded seat must authenticate before capture")
+                    XCTAssertTrue(app.buttons["Invite"].isEnabled, "The room must keep its guest join link")
                     let frame = browser.frame
                     XCTAssertTrue(!frame.isEmpty && (frame.width > frame.height) == landscape,
                                   "The browser viewport must match the requested orientation")

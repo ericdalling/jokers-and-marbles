@@ -25,6 +25,8 @@ final class HostCoordinator: ObservableObject {
     private var browser: BrowserSession?
     private var embeddedListener: Task<Void, Never>?
     private var embeddedListenerRequested = false
+    private var guestListener: Task<Void, Never>?
+    private var guestListenerAddress: String?
     #if DEBUG && targetEnvironment(simulator)
     var browserSimulatorSeats: Int?
     #endif
@@ -173,6 +175,20 @@ final class HostCoordinator: ObservableObject {
         }
     }
 
+    func setGuestBrowserAddress(_ address: String?) {
+        guard guestListenerAddress != address else { return }
+        guestListenerAddress = address
+        browserURL = nil
+        let previous = guestListener
+        previous?.cancel()
+        guard let address else { return }
+        guestListener = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled, let self else { return }
+            await self.serveBrowsers(address: address)
+        }
+    }
+
     func serveBrowsers(address: String, local: Bool = false) async {
         guard browser != nil, let resources = Bundle.main.resourceURL else { return }
         var folder = "BrowserController"
@@ -211,10 +227,6 @@ final class HostCoordinator: ObservableObject {
         }
     }
 
-    func clearGuestLink() {
-        browserURL = nil
-    }
-
     func renewBrowserLink(address: String) {
         guard browser != nil else { return }
         browser?.renewAdmission(now: Date())
@@ -231,6 +243,7 @@ final class HostCoordinator: ObservableObject {
 
     func pauseBrowser() {
         setEmbeddedBrowserRunning(false)
+        setGuestBrowserAddress(nil)
         browserURL = nil
         localBrowserURL = nil
         if browserApproval != nil { approveConnection(false) }

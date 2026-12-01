@@ -62,6 +62,12 @@ struct HostAndPlayView: View {
         }
         .task(id: foreground) {
             guard foreground else { host.pauseBrowser(); return }
+            #if DEBUG && targetEnvironment(simulator)
+            if CommandLine.arguments.contains("--visual-host") {
+                address = "127.0.0.1"
+                return
+            }
+            #endif
             while !Task.isCancelled {
                 address = HostNetworkAddress.localIPv4()
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
@@ -71,8 +77,7 @@ struct HostAndPlayView: View {
             host.setEmbeddedBrowserRunning(running)
         }
         .task(id: lanAddress) {
-            host.clearGuestLink()
-            if let lanAddress { await host.serveBrowsers(address: lanAddress) }
+            host.setGuestBrowserAddress(lanAddress)
         }
         .sheet(isPresented: $showingInvite) {
             VStack(spacing: 16) {
