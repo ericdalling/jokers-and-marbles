@@ -5,43 +5,118 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: visual-review-${{ github.ref }}
-  cancel-in-progress: true
+  group: visual-review-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '24'
+  XCODEGEN_VERSION: '2.49.0'
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+
 jobs:
-  screenshots:
+  plan:
+    name: Visual validation plan
+    runs-on: ubuntu-latest
+    outputs:
+      visual: ${{ steps.classify.outputs.visual }}
+      categories: ${{ steps.classify.outputs.categories }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve changed paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            git diff --name-only --diff-filter=ACDMRT "$BASE_SHA...HEAD" > "$RUNNER_TEMP/changed-paths.txt"
+          else
+            : > "$RUNNER_TEMP/changed-paths.txt"
+          fi
+      - id: classify
+        run: python3 scripts/classify-ci-changes.py "$RUNNER_TEMP/changed-paths.txt"
+
+  web:
+    name: Visual web artifacts
+    needs: plan
+    if: needs.plan.outputs.visual == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: Web/Controller/package-lock.json
+      - name: Build current browser controller once
+        run: scripts/build-web-artifact.sh "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visual-web-${{ github.sha }}
+          path: Web/Controller/dist
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build exact base browser baseline once
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/visual-baseline" "$BASE_SHA"
+          WEB_DIR="$RUNNER_TEMP/visual-baseline/Web/Controller" scripts/build-web-artifact.sh "$BASE_SHA"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: visual-web-base-${{ github.event.pull_request.base.sha }}
+          path: ${{ runner.temp }}/visual-baseline/Web/Controller/dist
+          if-no-files-found: error
+          retention-days: 14
+
+  native-build:
+    name: Visual native build (${{ matrix.platform }})
+    needs: [plan, web]
+    if: needs.plan.outputs.visual == 'true'
     runs-on: macos-15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad, tv]
+        include:
+          - platform: ios
+            scheme: JokersControllerVisualReview
+            destination: generic/platform=iOS Simulator
+            action: build-for-testing
+          - platform: tvos
+            scheme: JokersTV
+            destination: generic/platform=tvOS Simulator
+            action: build
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: Web/Controller/package-lock.json
-      - name: Build browser controller
-        working-directory: Web/Controller
-        run: npm ci && npm run build
-      - name: Build the base browser controller for iPad host comparisons
-        if: matrix.device == 'ipad' && github.event_name == 'pull_request'
+          name: visual-web-${{ github.sha }}
+          path: Web/Controller/dist
+      - name: Verify current browser artifact
+        run: python3 scripts/verify-web-artifact.py "$GITHUB_SHA" Web/Controller/dist
+      - uses: actions/download-artifact@v4
+        if: matrix.platform == 'ios' && github.event_name == 'pull_request'
+        with:
+          name: visual-web-base-${{ github.event.pull_request.base.sha }}
+          path: ${{ runner.temp }}/visual-baseline-web
+      - name: Verify baseline browser artifact
+        if: matrix.platform == 'ios' && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/verify-web-artifact.py "$BASE_SHA" "$RUNNER_TEMP/visual-baseline-web"
+      - name: Prepare base tvOS discard renderer
+        if: matrix.platform == 'tvos' && github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git fetch --no-tags origin "$BASE_SHA"
-          git worktree add --detach "$RUNNER_TEMP/visual-baseline" "$BASE_SHA"
-          npm --prefix "$RUNNER_TEMP/visual-baseline/Web/Controller" ci
-          npm --prefix "$RUNNER_TEMP/visual-baseline/Web/Controller" run build
-      - name: Prepare the base tvOS discard renderer for comparison
-        if: matrix.device == 'tv' && github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git fetch --no-tags origin "$BASE_SHA"
           git show "$BASE_SHA:Apps/Shared/PremiumCardView.swift" |
             sed '/^struct PremiumCardBack:/,$d; s/struct PremiumCardView:/struct BaselinePremiumCardView:/' \
             > Apps/Shared/BaselinePremiumCardView.generated.swift
@@ -54,15 +129,95 @@ jobs:
           project.write_text(data.replace(target + "\n",
               '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG CARD_FACE_BASELINE"\n' + target + "\n"))
           PYTHON
-      - run: brew install xcodegen
+      - name: Install pinned XcodeGen binary
+        run: scripts/install-xcodegen.sh
       - name: Generate project
         run: |
           python3 scripts/prepare-approved-assets.py
           xcodegen generate
-      - name: Build and capture production views
+      - name: Cache visual SwiftPM and compilation intermediates
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci/visual-build/SourcePackages
+            .ci/visual-build/Build/Intermediates.noindex
+            ~/Library/Caches/org.swift.swiftpm
+          key: visual-${{ runner.os }}-${{ runner.arch }}-xcode26-${{ matrix.platform }}-${{ hashFiles('Package.swift', 'project.yml', 'Apps/**/*.swift', 'Sources/**/*.swift', 'Tests/VisualReview/**/*.swift') }}
+          restore-keys: |
+            visual-${{ runner.os }}-${{ runner.arch }}-xcode26-${{ matrix.platform }}-
+      - name: Build reusable simulator products
+        env:
+          SCHEME: ${{ matrix.scheme }}
+          DESTINATION: ${{ matrix.destination }}
+          ACTION: ${{ matrix.action }}
+          VISUAL_BASELINE_WEB_DIST: ${{ runner.temp }}/visual-baseline-web
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.ci"
+          xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Debug \
+            -destination "$DESTINATION" -derivedDataPath "$GITHUB_WORKSPACE/.ci/visual-build" \
+            -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.ci/visual-build/SourcePackages" \
+            CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= \
+            VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" "$ACTION"
+          tar -czf "$RUNNER_TEMP/visual-derived-${{ matrix.platform }}.tgz" -C "$GITHUB_WORKSPACE/.ci" visual-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visual-derived-${{ matrix.platform }}-${{ github.sha }}
+          path: ${{ runner.temp }}/visual-derived-${{ matrix.platform }}.tgz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 6
+
+  screenshots:
+    name: Visual capture (${{ matrix.device }})
+    needs: [plan, web, native-build]
+    if: needs.plan.outputs.visual == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iphone
+            platform: ios
+          - device: ipad
+            platform: ios
+          - device: tv
+            platform: tvos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: visual-derived-${{ matrix.platform }}-${{ github.sha }}
+          path: ${{ runner.temp }}/visual-artifact
+      - name: Restore reusable simulator products
+        run: tar -xzf "$RUNNER_TEMP/visual-artifact/visual-derived-${{ matrix.platform }}.tgz" -C "$RUNNER_TEMP"
+      - uses: actions/download-artifact@v4
+        if: matrix.device == 'ipad' && github.event_name == 'pull_request'
+        with:
+          name: visual-web-base-${{ github.event.pull_request.base.sha }}
+          path: ${{ runner.temp }}/visual-baseline-web
+      - uses: actions/setup-node@v4
+        if: matrix.device == 'iphone'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: Web/Controller/package-lock.json
+      - name: Install browser test dependencies
+        if: matrix.device == 'iphone'
+        run: npm ci
+        working-directory: Web/Controller
+      - name: Install pinned XcodeGen binary
+        if: matrix.device == 'ipad'
+        run: scripts/install-xcodegen.sh
+      - name: Generate project for test-without-building
+        if: matrix.device == 'ipad'
+        run: xcodegen generate
+      - name: Capture production views without recompiling
         env:
           DEVICE: ${{ matrix.device }}
-          BASELINE_WEB_DIST: ${{ runner.temp }}/visual-baseline/Web/Controller/dist
+          BASELINE_WEB_DIST: ${{ runner.temp }}/visual-baseline-web
+          VISUAL_DERIVED_DATA: ${{ runner.temp }}/visual-build
+          VISUAL_SKIP_BUILD: '1'
         run: bash scripts/capture-visual-review.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -71,3 +226,18 @@ jobs:
           path: visual-review/
           retention-days: 14
           if-no-files-found: error
+
+  merge-gate:
+    name: Required visual gate
+    if: always()
+    needs: [plan, web, native-build, screenshots]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require complete planned visual evidence
+        env:
+          PLAN: >-
+            {"web":${{ needs.plan.outputs.visual == 'true' }},"native-build":${{ needs.plan.outputs.visual == 'true' }},"screenshots":${{ needs.plan.outputs.visual == 'true' }}}
+          RESULTS: >-
+            {"web":"${{ needs.web.result }}","native-build":"${{ needs.native-build.result }}","screenshots":"${{ needs.screenshots.result }}"}
+        run: python3 scripts/merge-gate.py "$PLAN" "$RESULTS"

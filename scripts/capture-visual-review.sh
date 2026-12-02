@@ -31,8 +31,13 @@ if [[ "$DEVICE" == ipad ]]; then
     VISUAL_BASELINE_WEB_DIST="$BASELINE_WEB_DIST"
   fi
 fi
-xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" "$BUILD_ACTION" 2>&1 | tee visual-review/build.log
-APP=$(find /tmp/visual-build/Build/Products -name "$SCHEME.app" -type d | head -1)
+VISUAL_DERIVED_DATA="${VISUAL_DERIVED_DATA:-/tmp/visual-build}"
+if [[ "${VISUAL_SKIP_BUILD:-0}" != 1 ]]; then
+  xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath "$VISUAL_DERIVED_DATA" CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" "$BUILD_ACTION" 2>&1 | tee visual-review/build.log
+else
+  echo "Using verified prebuilt simulator products from $VISUAL_DERIVED_DATA" | tee visual-review/build.log
+fi
+APP=$(find "$VISUAL_DERIVED_DATA/Build/Products" -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
 capture_screenshot() {
@@ -118,14 +123,14 @@ for N in 4 5 6; do
 done
 if [[ "$DEVICE" == ipad ]]; then
   if [[ -n "$VISUAL_BASELINE_WEB_DIST" ]]; then
-    TEST_BUNDLE=$(find /tmp/visual-build/Build/Products -name 'JokersControllerVisualTests.xctest' -type d | head -1)
+    TEST_BUNDLE=$(find "$VISUAL_DERIVED_DATA/Build/Products" -name 'JokersControllerVisualTests.xctest' -type d | head -1)
     test -n "$TEST_BUNDLE"
     touch "$TEST_BUNDLE/baseline-enabled"
   fi
   result_path=/tmp/ipad-host-visual.xcresult
   test_result=0
   xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" \
-    -derivedDataPath /tmp/visual-build -resultBundlePath "$result_path" -parallel-testing-enabled NO \
+    -derivedDataPath "$VISUAL_DERIVED_DATA" -resultBundlePath "$result_path" -parallel-testing-enabled NO \
     test-without-building 2>&1 | tee visual-review/ipad-host-tests.log || test_result=$?
   xcrun xcresulttool export attachments --path "$result_path" --output-path visual-review/ipad-host
   test "$test_result" -eq 0
