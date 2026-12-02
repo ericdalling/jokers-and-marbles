@@ -77,7 +77,14 @@ private struct BoardPreviewScreen: View {
                             ModularBoardView(playerCount: count, activePlayer: active, gameMarbles: game?.marbles)
                             HStack(spacing: 18) {
                                 card("▧", label: game.map { "Draw: \($0.drawCount)" } ?? "Draw pile", color: .blue)
-                                card(game == nil ? "9♥" : face(game?.topDiscard), label: "Discard pile", color: .red)
+                                VStack(spacing: 5) {
+                                    if let discard = game == nil ? PlayingCard.standard(rank: .nine, suit: .hearts) : game?.topDiscard {
+                                        PremiumCardView(card: discard).frame(width: 70, height: 100)
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.45)).frame(width: 70, height: 100)
+                                    }
+                                    Text("Discard pile").font(.caption)
+                                }
                             }
                         }
                     } panel: { seat in
@@ -146,17 +153,6 @@ private struct BoardPreviewScreen: View {
             try current.play(play, by: current.activeSeat)
             withAnimation(.easeInOut(duration: 0.35)) { game = current }
         } catch { errorMessage = String(describing: error) }
-    }
-
-    private func face(_ card: PlayingCard?) -> String {
-        guard let card else { return "—" }
-        switch card {
-        case .joker: return "Joker"
-        case .standard(let rank, let suit):
-            let ranks = [1: "A", 11: "J", 12: "Q", 13: "K"]
-            let symbols: [CardSuit: String] = [.hearts: "♥", .diamonds: "♦", .clubs: "♣", .spades: "♠"]
-            return (ranks[rank.rawValue] ?? String(rank.rawValue)) + (symbols[suit] ?? "")
-        }
     }
 
     private func card(_ face: String, label: String, color: Color) -> some View {

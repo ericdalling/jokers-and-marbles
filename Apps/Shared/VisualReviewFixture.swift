@@ -1,6 +1,7 @@
 #if DEBUG && targetEnvironment(simulator)
 import SwiftUI
 import GameCore
+import UIKit
 
 struct VisualReviewFixture {
     let host: HostSession
@@ -28,6 +29,19 @@ struct VisualReviewFixture {
         }
         for id in ids { try host.ready(id: id, value: true) }
         try host.start(seed: 42)
+        if ProcessInfo.processInfo.arguments.contains("--card-face-review") {
+            let deck = DeckConfiguration(standardDecks: 1, jokers: 1).makeCards()
+            for card in deck {
+                precondition(UIImage(named: "card-face-\(card.faceArtworkID)") != nil,
+                             "Missing bundled artwork for \(card.faceArtworkID)")
+            }
+            let move = try host.privateState(for: ids[0]).legalPlays.first { !$0.steps.isEmpty }
+            if let move {
+                try host.play(id: ids[0], expectedRevision: host.publicState().revision, move: move)
+                host.finishPresentation()
+            }
+            precondition(host.publicState().discard != nil, "Card review requires a visible discard")
+        }
         return Self(host: host, player: ids[0])
     }
 }

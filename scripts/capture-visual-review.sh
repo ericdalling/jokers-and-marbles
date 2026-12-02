@@ -37,13 +37,21 @@ test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
 capture_screenshot() {
   local output="$1"
-  local attempt
-  for attempt in 1 2 3; do
+  local attempt attempts=3
+  if [[ "$DEVICE" == tv ]]; then
+    attempts=15
+  fi
+  for ((attempt=1; attempt<=attempts; attempt++)); do
     echo "Capturing $output (attempt $attempt)"
     if xcrun simctl io "$UDID" screenshot "$output" && [[ -s "$output" ]]; then
-      return 0
+      # tvOS may accept launches while its startup logo still covers the app.
+      # The game's full-screen textured backdrop is substantially larger.
+      if [[ "$DEVICE" != tv ]] || [[ "$(wc -c < "$output")" -gt 100000 ]]; then
+        return 0
+      fi
+      echo "Waiting for tvOS to present the app"
     fi
-    sleep 3
+    sleep 5
   done
   echo "Screenshot capture failed: $output" >&2
   xcrun simctl list devices booted >&2
@@ -123,6 +131,16 @@ if [[ "$DEVICE" == ipad ]]; then
   test "$test_result" -eq 0
 fi
 if [[ "$DEVICE" == tv ]]; then
+  xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review
+  sleep 8
+  capture_screenshot "visual-review/tv-card-face.png"
+  xcrun simctl terminate "$UDID" "$BUNDLE"
+  if [[ -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
+    xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review --baseline-card-face
+    sleep 8
+    capture_screenshot "visual-review/tv-card-face-before.png"
+    xcrun simctl terminate "$UDID" "$BUNDLE"
+  fi
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --long-names
   sleep 8
   capture_screenshot "visual-review/tv-gameplay-long-names.png"

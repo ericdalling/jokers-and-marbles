@@ -36,6 +36,24 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/visual-baseline" "$BASE_SHA"
           npm --prefix "$RUNNER_TEMP/visual-baseline/Web/Controller" ci
           npm --prefix "$RUNNER_TEMP/visual-baseline/Web/Controller" run build
+      - name: Prepare the base tvOS discard renderer for comparison
+        if: matrix.device == 'tv' && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags origin "$BASE_SHA"
+          git show "$BASE_SHA:Apps/Shared/PremiumCardView.swift" |
+            sed '/^struct PremiumCardBack:/,$d; s/struct PremiumCardView:/struct BaselinePremiumCardView:/' \
+            > Apps/Shared/BaselinePremiumCardView.generated.swift
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          project = Path("project.yml")
+          data = project.read_text()
+          target = "        PRODUCT_BUNDLE_IDENTIFIER: com.ericdalling.jokersandmarbles.tv"
+          assert data.count(target + "\n") == 1
+          project.write_text(data.replace(target + "\n",
+              '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG CARD_FACE_BASELINE"\n' + target + "\n"))
+          PYTHON
       - run: brew install xcodegen
       - name: Generate project
         run: |
