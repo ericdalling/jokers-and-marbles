@@ -124,12 +124,7 @@ form label { display: grid; gap: .25rem; }
 }
 .playing-card[aria-pressed="true"] { border-color: #ffce50; outline: 2px solid #ffce50; transform: translateY(-2px); }
 .playing-card:enabled { border-color: #d5a550; }
-.card-face { position: relative; display: grid; place-items: center; height: 100%; }
-.card-red { color: #9c202b; }
-.card-corner { position: absolute; top: 6%; left: 8%; font: 700 clamp(.62rem, 2vw, .96rem)/1 Georgia, serif; }
-.card-corner small { display: block; font-size: .85em; }
-.card-corner-bottom { inset: auto 8% 6% auto; transform: rotate(180deg); }
-.card-emblem { font-size: clamp(1.3rem, 5vw, 2.9rem); }
+.card-face { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .move-panel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .7rem; margin-top: .35rem; }
 .move-panel p, .move-list summary { margin: 0; font-size: .8rem; }
 .move-list ul { max-height: 16dvh; overflow-y: auto; padding: 0; list-style: none; }

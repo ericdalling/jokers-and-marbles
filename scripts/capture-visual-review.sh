@@ -31,7 +31,11 @@ if [[ "$DEVICE" == ipad ]]; then
     VISUAL_BASELINE_WEB_DIST="$BASELINE_WEB_DIST"
   fi
 fi
-xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" "$BUILD_ACTION" 2>&1 | tee visual-review/build.log
+swift_conditions=DEBUG
+if [[ "$DEVICE" == tv && -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
+  swift_conditions="DEBUG CARD_FACE_BASELINE"
+fi
+xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" SWIFT_ACTIVE_COMPILATION_CONDITIONS="$swift_conditions" "$BUILD_ACTION" 2>&1 | tee visual-review/build.log
 APP=$(find /tmp/visual-build/Build/Products -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
@@ -123,6 +127,16 @@ if [[ "$DEVICE" == ipad ]]; then
   test "$test_result" -eq 0
 fi
 if [[ "$DEVICE" == tv ]]; then
+  xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review
+  sleep 8
+  capture_screenshot "visual-review/tv-card-face.png"
+  xcrun simctl terminate "$UDID" "$BUNDLE"
+  if [[ -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
+    xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review --baseline-card-face
+    sleep 8
+    capture_screenshot "visual-review/tv-card-face-before.png"
+    xcrun simctl terminate "$UDID" "$BUNDLE"
+  fi
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --long-names
   sleep 8
   capture_screenshot "visual-review/tv-gameplay-long-names.png"

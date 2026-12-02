@@ -60,3 +60,8 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Generated from scripts/prepare-card-faces.py
+/Apps/Shared/CardFaces.xcassets/
+/Web/Controller/assets/cards/
+/Apps/Shared/BaselinePremiumCardView.generated.swift
