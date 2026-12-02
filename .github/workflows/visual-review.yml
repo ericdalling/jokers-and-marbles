@@ -150,9 +150,12 @@ jobs:
           SCHEME: ${{ matrix.scheme }}
           DESTINATION: ${{ matrix.destination }}
           ACTION: ${{ matrix.action }}
-          VISUAL_BASELINE_WEB_DIST: ${{ runner.temp }}/visual-baseline-web
         run: |
           mkdir -p "$GITHUB_WORKSPACE/.ci"
+          VISUAL_BASELINE_WEB_DIST=""
+          if [[ -d "$RUNNER_TEMP/visual-baseline-web" ]]; then
+            VISUAL_BASELINE_WEB_DIST="$RUNNER_TEMP/visual-baseline-web"
+          fi
           xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Debug \
             -destination "$DESTINATION" -derivedDataPath "$GITHUB_WORKSPACE/.ci/visual-build" \
             -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.ci/visual-build/SourcePackages" \
