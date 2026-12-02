@@ -31,11 +31,7 @@ if [[ "$DEVICE" == ipad ]]; then
     VISUAL_BASELINE_WEB_DIST="$BASELINE_WEB_DIST"
   fi
 fi
-swift_conditions=DEBUG
-if [[ "$DEVICE" == tv && -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
-  swift_conditions="DEBUG CARD_FACE_BASELINE"
-fi
-xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" SWIFT_ACTIVE_COMPILATION_CONDITIONS="$swift_conditions" "$BUILD_ACTION" 2>&1 | tee visual-review/build.log
+xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$BUILD_SCHEME" -configuration Debug -destination "id=$UDID" -derivedDataPath /tmp/visual-build CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= VISUAL_BASELINE_WEB_DIST="$VISUAL_BASELINE_WEB_DIST" "$BUILD_ACTION" 2>&1 | tee visual-review/build.log
 APP=$(find /tmp/visual-build/Build/Products -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
