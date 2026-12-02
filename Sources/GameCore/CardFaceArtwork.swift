@@ -9,7 +9,7 @@ extension PlayingCard {
 
     public var faceAccessibilityName: String {
         switch self {
-        case .joker: "Joker"
+        case .joker: return "Joker"
         case let .standard(rank, suit):
             let words: [CardRank: String] = [.ace: "Ace", .jack: "Jack", .queen: "Queen", .king: "King"]
             return "\(words[rank] ?? String(rank.rawValue)) of \(suit.rawValue)"
