@@ -212,6 +212,9 @@ jobs:
       - name: Install browser test dependencies
         run: npm ci
         working-directory: Web/Controller
+      - name: Make framebuffer movie encoder available
+        if: matrix.device == 'tv'
+        run: command -v ffmpeg || brew install ffmpeg
       - name: Install browser video recorder for movement comparison
         if: matrix.device != 'iphone'
         working-directory: Web/Controller

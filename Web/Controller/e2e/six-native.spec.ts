@@ -65,7 +65,9 @@ test("six browser contexts play an authoritative game to victory", async ({ brow
   const link = process.env.JOKERS_NATIVE_FIXTURE;
   const rules = process.env.JOKERS_FIXTURE_RULES;
   test.skip(!link || !rules, "Requires a six-seat native simulator fixture");
-  test.setTimeout(180_000);
+  // The six-seat Voorhees trace reached turn 230 with commands still succeeding at three minutes.
+  // Bound the whole match separately from its five-second command and snapshot deadlines.
+  test.setTimeout(360_000);
 
   const url = new URL(link!);
   const code = url.searchParams.get("room")!;
@@ -94,6 +96,7 @@ test("six browser contexts play an authoritative game to victory", async ({ brow
 
     let state = resumed.snapshot!;
     for (let turn = 0; turn < 3000 && state.room.winner === undefined; turn++) {
+      if (turn % 50 === 0) console.log(rules, "turn", turn, "revision", state.room.revision);
       const actingSeat = state.room.activeSeat!;
       const version = state.room.revision;
       const active = pages[actingSeat];

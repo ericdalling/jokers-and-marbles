@@ -1,5 +1,7 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { once } from "node:events";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
@@ -61,14 +63,31 @@ test("native board and two browser layouts sample the same live movement", async
   // without treating the three independent media time origins as identical.
   const recordingStart = Date.now();
   const hostVideo = dir + "/host.mp4";
-  const recorder = spawn("xcrun", ["simctl", "io", device, "recordVideo",
-    "--codec", isTV ? "hevc" : "h264", hostVideo], { stdio: ["ignore", "pipe", "pipe"] });
-  const finished = once(recorder, "exit");
-  let recorderLog = "";
-  for (const stream of [recorder.stdout, recorder.stderr]) {
-    stream.on("data", chunk => { recorderLog += chunk; });
-  }
   const videoSize = () => stat(hostVideo).then(info => info.size, () => 0);
+  const recorder = isTV ? undefined : spawn("xcrun", ["simctl", "io", device, "recordVideo",
+    "--codec", "h264", hostVideo], { stdio: ["ignore", "pipe", "pipe"] });
+  const finished = recorder && once(recorder, "exit");
+  let recorderLog = "";
+  if (recorder) {
+    for (const stream of [recorder.stdout, recorder.stderr]) {
+      stream.on("data", chunk => { recorderLog += chunk; });
+    }
+  }
+  // tvOS can deliver real framebuffer screenshots while its video encoder stays silent.
+  // Keep the acquisition brackets and preserve the observed spacing in the encoded movie.
+  const framesDir = await mkdtemp(join(tmpdir(), "movement-frames-"));
+  const tvFrames: { file: string; begin: number; end: number }[] = [];
+  let stop = false;
+  let captureError: unknown;
+  async function recordFramebuffer() {
+    while (!stop) {
+      const file = "frame-" + tvFrames.length + ".jpg";
+      const begin = Date.now();
+      await run("xcrun", ["simctl", "io", device, "screenshot", "--type=jpeg", join(framesDir, file)], { timeout: 15000 });
+      tvFrames.push({ file, begin, end: Date.now() });
+    }
+  }
+  const framebuffer = isTV && recordFramebuffer().catch(error => { captureError = error; });
   async function playHumanTurn() {
     const activeClient = () => latest.findIndex(({ snapshot }) => snapshot && !snapshot.room.presentingMove &&
       snapshot.room.activeSeat === snapshot.personal.seat && snapshot.personal.legalPlays.length > 0);
@@ -107,9 +126,11 @@ test("native board and two browser layouts sample the same live movement", async
     // This warm-up is excluded; the measured move still starts only after readiness.
     if (isTV) await playHumanTurn();
     await expect.poll(async () => {
-      if (recorder.exitCode !== null || recorder.signalCode !== null) {
+      if (recorder && (recorder.exitCode !== null || recorder.signalCode !== null)) {
         throw new Error("Simulator recorder exited before capture: " + recorderLog);
       }
+      if (captureError) throw captureError;
+      if (isTV) return tvFrames.length >= 2;
       return recorderLog.toLowerCase().includes("recording started") || await videoSize() > 0;
     }, { message: "Simulator recorder never signaled readiness or wrote video", timeout: 45000 }).toBe(true);
     const recordingReady = Date.now();
@@ -144,16 +165,38 @@ test("native board and two browser layouts sample the same live movement", async
         expect(error.length, `Client ${i}: ${clients[i].length} browser samples, ${host.length} host samples`).toBeGreaterThan(1);
         expect(Math.max(...error)).toBeLessThanOrEqual(toleranceMS);
       }
+      if (isTV) {
+        const first = host[0][0], last = host[host.length - 1][0];
+        expect(tvFrames.filter(frame => frame.begin <= last && frame.end >= first).length,
+          "Live tvOS framebuffer acquisitions overlapping this measured move").toBeGreaterThan(1);
+      }
       captured = true;
       break;
     }
     if (!captured) throw new Error("No multi-hole human movement captured in 24 turns");
-    if (recorder.exitCode !== null || recorder.signalCode !== null) {
+    if (recorder && (recorder.exitCode !== null || recorder.signalCode !== null)) {
       throw new Error("Simulator recorder exited during capture: " + recorderLog);
     }
   } finally {
-    recorder.kill("SIGINT");
+    stop = true;
+    recorder?.kill("SIGINT");
     await finished;
+    await framebuffer;
+    if (isTV) {
+      await writeFile(dir + "/host-frames.json", JSON.stringify(tvFrames));
+      if (captureError) throw captureError;
+      if (tvFrames.length >= 2) {
+        const list = tvFrames.flatMap((frame, i) => {
+          const next = tvFrames[i + 1];
+          return next ? ["file " + frame.file, "duration " + (next.end - frame.end) / 1000] : ["file " + frame.file];
+        });
+        await writeFile(join(framesDir, "frames.txt"), list.join("\n") + "\n");
+        await run("ffmpeg", ["-v", "error", "-f", "concat", "-safe", "1", "-i", join(framesDir, "frames.txt"),
+          "-fps_mode", "vfr", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", hostVideo]);
+        await run("ffmpeg", ["-v", "error", "-xerror", "-i", hostVideo, "-f", "null", "-"]);
+      }
+    }
+    await rm(framesDir, { recursive: true, force: true });
     await writeFile(dir + "/host-recorder.log", recorderLog);
     for (const [i, page] of pages.entries()) {
       const video = page.video()!;
