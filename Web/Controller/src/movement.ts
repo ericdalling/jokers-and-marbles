@@ -1,6 +1,6 @@
 import type { MovementSegment, Snapshot } from "./wire";
 
-export function acceptSnapshot(current: Snapshot | undefined, next: Snapshot) {
+export function acceptSnapshot<T extends Snapshot>(current: T | undefined, next: T) {
   if (current?.player === next.player && current.room.revision >= next.room.revision) return current;
   return next;
 }

@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/wire";
@@ -14,7 +15,7 @@ test("native board and two browser layouts sample the same live movement", async
   test.setTimeout(120_000);
   await mkdir(dir!, { recursive: true });
   const pages = await Promise.all([{ width: 390, height: 844 }, { width: 1180, height: 820 }]
-    .map(viewport => browser.newPage({ viewport })));
+    .map(viewport => browser.newPage({ viewport, recordVideo: { dir: dir!, size: viewport } })));
   const latest: Reply[] = [];
   for (const [i, page] of pages.entries()) {
     await page.addInitScript(() => {
@@ -39,6 +40,18 @@ test("native board and two browser layouts sample the same live movement", async
     await page.getByRole("button", { name: "Join game" }).click();
     await page.getByLabel("Toggle ready").click();
   }
+  // Start the simulator recording before issuing the first play command.
+  // Wall-clock brackets accompany the videos so screenshots can be correlated
+  // without treating the three independent media time origins as identical.
+  const recordingStart = Date.now();
+  const recorder = spawn("xcrun", ["simctl", "io", process.env.JOKERS_CAPTURE_DEVICE!, "recordVideo",
+    "--codec=h264", dir + "/host.mp4"], { stdio: ["ignore", "ignore", "pipe"] });
+  const finished = once(recorder, "exit");
+  let recorderLog = "";
+  recorder.stderr.on("data", chunk => { recorderLog += chunk; });
+  try {
+  await expect.poll(() => recorderLog.toLowerCase(), { timeout: 15000 }).toContain("recording started");
+  const recordingReady = Date.now();
   for (let turn = 0; turn < 16; turn++) {
     await expect.poll(() => latest.findIndex(reply => !!reply.snapshot?.personal.legalPlays.length)).toBeGreaterThanOrEqual(0);
     const actor = latest.findIndex(reply => !!reply.snapshot?.personal.legalPlays.length);
@@ -74,7 +87,7 @@ test("native board and two browser layouts sample the same live movement", async
       const nearest = host.reduce((a, b) => Math.abs(a[0] - wall) <= Math.abs(b[0] - wall) ? a : b);
       return [Math.abs(nearest[1] - ms)];
     }));
-    await writeFile(dir + "/timing.json", JSON.stringify({ move, toleranceMS, exposures, host, clients, errors }, null, 2));
+    await writeFile(dir + "/timing.json", JSON.stringify({ move, toleranceMS, recordingStart, recordingReady, exposures, host, clients, errors }, null, 2));
     for (const error of errors) {
       expect(error.length).toBeGreaterThan(1);
       expect(Math.max(...error)).toBeLessThanOrEqual(toleranceMS);
@@ -82,4 +95,14 @@ test("native board and two browser layouts sample the same live movement", async
     return;
   }
   throw new Error("No movement captured in sixteen human turns");
+  } finally {
+    recorder.kill("SIGINT");
+    await finished;
+    for (const [i, page] of pages.entries()) {
+      const video = page.video()!;
+      await page.close();
+      await video.saveAs(dir + (i ? "/tablet.webm" : "/phone.webm"));
+      await video.delete();
+    }
+  }
 });

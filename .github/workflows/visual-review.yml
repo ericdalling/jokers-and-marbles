@@ -207,6 +207,10 @@ jobs:
       - name: Install browser test dependencies
         run: npm ci
         working-directory: Web/Controller
+      - name: Install browser video recorder for movement comparison
+        if: matrix.device != 'iphone'
+        working-directory: Web/Controller
+        run: npx --no-install playwright install ffmpeg
       - name: Install pinned XcodeGen binary
         if: matrix.device == 'ipad'
         run: scripts/install-xcodegen.sh

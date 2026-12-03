@@ -60,7 +60,7 @@ struct GameplayControllerView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     HStack { Text(member?.name ?? "Player").font(.system(.title, design: .serif).bold()); Spacer(); Button("Rules") { showRules = true } }
-                    Text(reconnecting ? "Reconnecting…" : state.winner != nil ? "Game complete" : state.presentingMove ? "Resolving move…" : active ? "Your turn" : "Waiting for " + turnName)
+                    Text(reconnecting ? "Reconnecting…" : state.presentingMove ? "Resolving move…" : state.winner != nil ? "Game complete" : active ? "Your turn" : "Waiting for " + turnName)
                         .font(.headline).padding(10).background(.orange.opacity(active ? 0.35 : 0.12), in: Capsule())
                     if let move = state.lastMove {
                         ForEach(move.bumpedMarbles(after: state.marbles).filter { state.marbles[$0].seat == personal.seat }, id: \.self) { index in
@@ -128,14 +128,14 @@ struct GameplayControllerView: View {
         }
     }
     private var board: some View {
-        ModularBoardView(playerCount: state.capacity, activePlayer: state.activeSeat ?? 0, gameMarbles: state.marbles,
+        ModularBoardView(playerCount: state.capacity, activePlayer: state.presentingMove ? (state.lastMove?.seat ?? 0) : (state.activeSeat ?? 0), gameMarbles: state.marbles,
                          seatColors: state.seats.map { id in state.members.first { $0.id == id }?.color ?? 0 },
                          selectableMarbles: active && !submitted ? selectableMarbles : [],
                          selectedMarble: selectedMarble,
                          onMarble: { selectMarble($0) },
                          destinations: active && !submitted ? destinations : [],
                          onDestination: selectDestination,
-                         lastMove: state.lastMove, presentingMove: state.presentingMove, elapsedMoveMS: state.elapsedMoveMS)
+                         lastMove: state.lastMove, presentingMove: state.presentingMove, elapsedMoveMS: state.elapsedMoveMS, receivedAt: state.receivedAt)
             .aspectRatio(1, contentMode: .fit)
             .scaleEffect(zoom).clipped()
             .gesture(MagnifyGesture().onChanged { zoom = min(2.5, max(1, $0.magnification)) })

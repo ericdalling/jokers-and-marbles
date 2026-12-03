@@ -22,7 +22,7 @@ const moveName = (move: Move) => move.steps.map(stepName).join(", then ") || "Di
 
 export default function Gameplay({ code, ticket }: { code: string; ticket: string }) {
   const [roomCode, setRoomCode] = useState(() => code || localStorage.getItem(roomKey) || "");
-  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [snapshot, setSnapshot] = useState<Snapshot & { receivedAt: number }>();
   const [connected, setConnected] = useState<string[]>();
   const [online, setOnline] = useState(false);
   const [pending, setPending] = useState(false);
@@ -76,7 +76,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           if (Array.isArray(reply.connectedPlayers)) setConnected(reply.connectedPlayers);
           if (reply.snapshot) {
             retries = 0;
-            const next = reply.snapshot;
+            const next = { ...reply.snapshot, receivedAt: performance.now() };
             setSnapshot(current => acceptSnapshot(current, next));
             setOnline(true);
           }
@@ -184,12 +184,12 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
             <Lobby snapshot={snapshot} connected={connected} send={send} />
           ) : (
             <div className="game-layout">
-              <div className="turn-panel"><p>{snapshot.room.winner !== undefined ? snapshot.room.individual ?
+              <div className="turn-panel"><p>{snapshot.room.presentingMove ? "Marbles moving on the host board" :
+                snapshot.room.winner !== undefined ? snapshot.room.individual ?
                 `Winner: ${snapshot.room.members.find(
                   member => member.id === snapshot.room.seats[snapshot.room.winner!]
                 )?.name ?? `player ${snapshot.room.winner + 1}`}` :
                 `Winning team: ${snapshot.room.winner + 1}` :
-                snapshot.room.presentingMove ? "Marbles moving on the host board" :
                 snapshot.room.activeSeat === snapshot.personal.seat ? "Your turn" :
                 `${snapshot.room.members.find(member => member.id === snapshot.room.seats[snapshot.room.activeSeat!])?.name ?? "Another player"}’s turn`
               }</p>
@@ -199,7 +199,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
                   onClick={() => setZoom(value => !value)}>{zoom ? "Fit board" : "Zoom board"}</button>
               </div>
               {snapshot.room.seats.length >= 3 && snapshot.room.seats.length <= 6 && (
-                <GameBoard snapshot={snapshot} selectable={marbles} selected={marble} choices={showChoices ? choices : []}
+                <GameBoard snapshot={snapshot} receivedAt={snapshot.receivedAt} selectable={marbles} selected={marble} choices={showChoices ? choices : []}
                   preview={preview} previewRoutes={previewRoutes} onMarble={selectMarble} onPreview={choosePreview} locked={locked} zoom={zoom} />
               )}
               <section className="hand-panel">

@@ -91,7 +91,8 @@ final class ControllerSession: ObservableObject {
             case let .identity(player, token):
                 guard self.verified else { return }; self.player = player; self.token = token
             case let .state(state, personal):
-                guard self.verified, self.token == nil || personal != nil else { return }
+                guard self.verified, self.token == nil || personal != nil,
+                      state.revision >= (self.state?.revision ?? 0) else { return }
                 self.state = state
                 self.personal = personal
                 self.readyForCommands = true

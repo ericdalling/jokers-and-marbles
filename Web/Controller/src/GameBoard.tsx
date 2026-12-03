@@ -8,6 +8,7 @@ export type Choice = { index: number; move: Move };
 
 type Props = {
   snapshot: Snapshot;
+  receivedAt: number;
   selectable: number[];
   selected?: number;
   choices: Choice[];
@@ -19,7 +20,7 @@ type Props = {
   zoom: boolean;
 };
 
-export default function GameBoard({ snapshot, selectable, selected, choices, preview, previewRoutes, onMarble, onPreview, locked, zoom }: Props) {
+export default function GameBoard({ snapshot, receivedAt, selectable, selected, choices, preview, previewRoutes, onMarble, onPreview, locked, zoom }: Props) {
   const { room, personal } = snapshot;
   const prefix = useId();
   const region = useRef<HTMLElement>(null);
@@ -97,7 +98,7 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
   useEffect(() => {
     const revision = last?.revision;
     if (revision === undefined || !room.presentingMove || !last?.durationMS) return;
-    const start = performance.now() - (room.elapsedMoveMS ?? 0);
+    const start = receivedAt - (room.elapsedMoveMS ?? 0);
     const duration = last.durationMS;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     let handle = 0;

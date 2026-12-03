@@ -61,6 +61,12 @@ public struct PublicSession: Codable, Sendable {
     public let lastMove: PublicMove?
     public let presentingMove: Bool
     public var elapsedMoveMS: Int = 0
+    // Local monotonic anchor is initialized on construction or decoding, including after reconnect.
+    public let receivedAt = ContinuousClock.now
+    enum CodingKeys: String, CodingKey {
+        case ruleset, capacity, individual, members, invitations, seats, activeSeat, marbles
+        case drawCount, discard, winner, revision, lastMove, presentingMove, elapsedMoveMS
+    }
 }
 
 public struct PrivateSession: Codable, Sendable {
