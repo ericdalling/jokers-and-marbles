@@ -96,9 +96,10 @@ jobs:
             ~/Library/Caches/org.swift.swiftpm
             build/SourcePackages
           key: release-swiftpm-${{ runner.os }}-${{ runner.arch }}-xcode26-${{ hashFiles('Package.swift', 'project.yml') }}
+      - name: Install pinned XcodeGen binary
+        run: scripts/install-xcodegen.sh
       - name: Generate assets and project
         run: |
-          scripts/install-xcodegen.sh
           python3 -m venv "$RUNNER_TEMP/branding-venv"
           "$RUNNER_TEMP/branding-venv/bin/pip" install Pillow==11.3.0 cryptography==46.0.3
           "$RUNNER_TEMP/branding-venv/bin/python" scripts/generate_branding.py
