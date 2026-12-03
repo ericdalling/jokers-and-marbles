@@ -346,7 +346,7 @@ final class HostCoordinator: ObservableObject {
                     self.publish()
                 }
                 presentation = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.35, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
             }
         if host.botTurn, presentation == nil {
             let work = DispatchWorkItem { [weak self] in

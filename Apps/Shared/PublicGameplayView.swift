@@ -62,7 +62,7 @@ struct PublicGameplayView: View {
                         GeometryReader { board in
                             ZStack {
                                 ModularBoardView(playerCount: state.capacity, activePlayer: active, gameMarbles: state.marbles,
-                                    seatColors: state.seats.map { id in state.members.first { $0.id == id }?.color ?? 0 }, lastMove: state.lastMove, presentingMove: state.presentingMove)
+                                    seatColors: state.seats.map { id in state.members.first { $0.id == id }?.color ?? 0 }, lastMove: state.lastMove, presentingMove: state.presentingMove, elapsedMoveMS: state.elapsedMoveMS)
                                 VStack(spacing: 8) {
                                     if state.capacity >= 4 { PremiumLogo().frame(maxWidth: board.size.width * 0.34) }
                                     HStack(spacing: 20) {

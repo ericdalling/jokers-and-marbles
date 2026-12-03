@@ -40,7 +40,7 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
       room: { ruleset: "classic", revision, individual: true, members: members.slice(0, seatCount), invitations: [],
         seats: members.slice(0, seatCount).map(member => member.id), activeSeat, presentingMove: false,
         marbles: [...(activeSeat === 0 ? before : after), ...parked.filter(piece => piece.seat < seatCount)],
-        lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [] } },
+        lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [[before[0].position, after[0].position]], segments: before.map((piece, marble) => ({ marble, displacement: marble === 1, route: [piece.position, after[marble].position], startMS: 120 + marble * 95, durationMS: marble === 1 ? 180 : 95 })) } },
       player: members[seat].id,
       personal: { seat, hand: [hands[seat], ...fillerCards], legalPlays: activeSeat === seat && seat === 0 ? [move] : [] },
     };

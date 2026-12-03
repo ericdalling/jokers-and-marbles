@@ -75,7 +75,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           if (Array.isArray(reply.connectedPlayers)) setConnected(reply.connectedPlayers);
           if (reply.snapshot) {
             retries = 0;
-            setSnapshot(reply.snapshot);
+            const next = reply.snapshot;
+            setSnapshot(current => current && current.player === next.player && current.room.revision >= next.room.revision ? current : next);
             setOnline(true);
           }
           if (reply.error) {
@@ -130,13 +131,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   const revision = snapshot?.room.revision ?? 0;
   const plays = snapshot?.personal.legalPlays ?? [];
   const lastMove = snapshot?.room.lastMove;
-  const moved = new Set(lastMove?.steps.map(step => step.marble));
-  const bumped = lastMove?.before.flatMap((previous, index) => {
-    const current = snapshot?.room.marbles[index];
-    return current && "track" in previous.position && !moved.has(index) &&
-      JSON.stringify(previous.position) !== JSON.stringify(current.position)
-      ? [`Marble ${index + 1} was sent to ${holeName(current.position)}.`] : [];
-  }) ?? [];
+  const bumped = lastMove?.segments?.filter(segment => segment.displacement).map(segment =>
+    `Marble ${segment.marble + 1} was sent to ${holeName(segment.route[segment.route.length - 1])}.`) ?? [];
   const cardPlays = card === undefined ? plays : plays.filter(move => move.cardIndex === card);
   const marbles = [...new Set(cardPlays.flatMap(move => move.steps.map(step => step.marble)))];
   const availableCards = new Set(plays.filter(move => marble === undefined || move.steps.some(step => step.marble === marble))
@@ -196,7 +192,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
                 snapshot.room.activeSeat === snapshot.personal.seat ? "Your turn" :
                 `${snapshot.room.members.find(member => member.id === snapshot.room.seats[snapshot.room.activeSeat!])?.name ?? "Another player"}’s turn`
               }</p>
-              {lastMove && <p className="last-play">Last play: {lastMove.steps.length ? "Marble moved" : "Discard and pass"}</p>}
+              {lastMove && <p className="last-play">Last play: {lastMove.card && cardName(lastMove.card)} {lastMove.steps.length ? "Marble moved" : "Discard and pass"}</p>}
               {bumped.length > 0 && <p aria-live="polite" className="capture-feedback" aria-label={bumped.join(" ")}>Marble captured</p>}
                 <button className="board-zoom" type="button" aria-pressed={zoom}
                   onClick={() => setZoom(value => !value)}>{zoom ? "Fit board" : "Zoom board"}</button>

@@ -15,11 +15,12 @@ struct ModularBoardView: View {
     var onDestination: ((MarbleStep) -> Void)? = nil
     var lastMove: PublicMove? = nil
     var presentingMove = false
+    var elapsedMoveMS = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 1
     @State private var animatedRevision: Int?
     private var moveProgress: CGFloat {
-        guard !reduceMotion, let move = lastMove, !move.steps.isEmpty else { return 1 }
+        guard presentingMove, !reduceMotion, let move = lastMove, !move.steps.isEmpty else { return 1 }
         if animatedRevision == move.revision { return progress }
         return presentingMove ? 0 : 1
     }
@@ -119,15 +120,15 @@ struct ModularBoardView: View {
         .overlay {
             Canvas { context, size in
                 guard let move = lastMove, let gameMarbles else { return }
-                for (stepIndex, step) in move.steps.enumerated() {
+                for step in move.segments {
                     guard move.before.indices.contains(step.marble), gameMarbles.indices.contains(step.marble),
                           let origin = screenPoint(move.before[step.marble], size: size),
                           let end = screenPoint(gameMarbles[step.marble], size: size) else { continue }
                     let color = color(for: gameMarbles[step.marble].seat)
-                    let route = move.routes.indices.contains(stepIndex) ? move.routes[stepIndex] : []
+                    let route = step.route
                     let points = route.compactMap { destinationPoint(move.before[step.marble], destination: $0, size: size) }
                     let path = points.count >= 2 ? points : [origin, end]
-                    let local = progress(for: stepIndex, move: move)
+                    let local = CGFloat(step.progress(elapsedMS: Double(moveProgress) * Double(move.durationMS)))
                     let distance = local * CGFloat(path.count - 1)
                     let segment = min(path.count - 2, Int(distance))
                     let point = interpolate(path[segment], path[segment + 1], fraction: distance - CGFloat(segment))
@@ -142,20 +143,6 @@ struct ModularBoardView: View {
                         let sphere = Path(ellipseIn: CGRect(x: point.x-radius, y: point.y-radius, width: radius*2, height: radius*2))
                         context.fill(sphere, with: .radialGradient(Gradient(colors: [.white, color, .black]), center: CGPoint(x: point.x-radius/3, y: point.y-radius/3), startRadius: 0, endRadius: radius*1.6))
                     }
-                }
-                for index in bumped {
-                    let marble = gameMarbles[index]
-                    guard let origin = screenPoint(move.before[index], size: size),
-                          let end = screenPoint(marble, size: size) else { continue }
-                    let radius = min(size.width, size.height) * 0.018
-                    if moveProgress < 1 && !ApprovedMeshBoard.available {
-                        let point = bumpPoint(index, move: move, origin: origin, end: end)
-                        let sphere = Path(ellipseIn: CGRect(x: point.x-radius/2, y: point.y-radius/2, width: radius, height: radius))
-                        context.fill(sphere, with: .radialGradient(Gradient(colors: [.white, color(for: marble.seat), .black]),
-                                                                   center: point, startRadius: 0, endRadius: radius))
-                    }
-                    let ring = Path(ellipseIn: CGRect(x: end.x-radius, y: end.y-radius, width: radius*2, height: radius*2))
-                    context.stroke(ring, with: .color(.white), style: StrokeStyle(lineWidth: 3, dash: [4, 3]))
                 }
             }.allowsHitTesting(false)
         }
@@ -186,14 +173,15 @@ struct ModularBoardView: View {
         .task(id: lastMove?.revision) {
             guard let move = lastMove, animatedRevision != move.revision, presentingMove,
                   !reduceMotion, !move.steps.isEmpty else { return }
-            progress = 0
+            let offset = Double(elapsedMoveMS) / 1000
+            progress = min(1, CGFloat(offset / move.animationDuration))
             animatedRevision = move.revision
             let clock = ContinuousClock()
             let start = clock.now
             while !Task.isCancelled {
                 let elapsed = start.duration(to: clock.now).components
                 let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
-                progress = min(1, CGFloat(seconds / move.animationDuration))
+                progress = min(1, CGFloat((offset + seconds) / move.animationDuration))
                 if progress == 1 { return }
                 try? await Task.sleep(for: .milliseconds(16))
             }
@@ -201,21 +189,8 @@ struct ModularBoardView: View {
         }
     }
 
-    private func progress(for stepIndex: Int, move: PublicMove) -> CGFloat {
-        let lengths = move.steps.indices.map { move.routes.indices.contains($0) ? max(1, move.routes[$0].count - 1) : 1 }
-        let total = max(1, lengths.reduce(0, +))
-        let prior = lengths.prefix(stepIndex).reduce(0, +)
-        return min(1, max(0, (moveProgress * CGFloat(total) - CGFloat(prior)) / CGFloat(lengths[stepIndex])))
-    }
-
     private func interpolate(_ a: CGPoint, _ b: CGPoint, fraction: CGFloat) -> CGPoint {
         CGPoint(x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction)
-    }
-
-    private func bumpPoint(_ index: Int, move: PublicMove, origin: CGPoint, end: CGPoint) -> CGPoint {
-        guard let stepIndex = move.steps.firstIndex(where: { $0.destination == move.before[index].position }) else { return end }
-        let local = progress(for: stepIndex, move: move)
-        return interpolate(origin, end, fraction: max(0, (local - 0.8) / 0.2))
     }
 
     private func meshMarbles(size: CGSize, bumped: [Int]) -> [MeshMarble] {
@@ -223,18 +198,14 @@ struct ModularBoardView: View {
         return gameMarbles.enumerated().compactMap { index, marble in
             guard var point = screenPoint(marble, size: size) else { return nil }
             if moveProgress < 1, let move = lastMove,
-               let stepIndex = move.steps.firstIndex(where: { $0.marble == index }),
-               move.before.indices.contains(index),
-               let origin = screenPoint(move.before[index], size: size) {
-                let route = move.routes.indices.contains(stepIndex) ? move.routes[stepIndex] : []
-                let points = route.compactMap { destinationPoint(move.before[index], destination: $0, size: size) }
-                let path = points.count >= 2 ? points : [origin, point]
-                let distance = progress(for: stepIndex, move: move) * CGFloat(path.count - 1)
-                let segment = min(path.count - 2, Int(distance))
-                point = interpolate(path[segment], path[segment + 1], fraction: distance - CGFloat(segment))
-            } else if moveProgress < 1, let move = lastMove, bumped.contains(index),
-                      let origin = screenPoint(move.before[index], size: size) {
-                point = bumpPoint(index, move: move, origin: origin, end: point)
+               let step = move.segments.last(where: { $0.marble == index && Double($0.startMS) <= Double(moveProgress) * Double(move.durationMS) })
+                    ?? move.segments.first(where: { $0.marble == index }) {
+                let points = step.route.compactMap { destinationPoint(marble, destination: $0, size: size) }
+                if points.count >= 2 {
+                    let distance = CGFloat(step.progress(elapsedMS: Double(moveProgress) * Double(move.durationMS))) * CGFloat(points.count - 1)
+                    let segment = min(points.count - 2, Int(distance))
+                    point = interpolate(points[segment], points[segment + 1], fraction: distance - CGFloat(segment))
+                }
             }
             let colorIndex = seatColors.flatMap { $0.indices.contains(marble.seat) ? $0[marble.seat] : nil } ?? marble.seat
             return MeshMarble(point: point, color: colorIndex)

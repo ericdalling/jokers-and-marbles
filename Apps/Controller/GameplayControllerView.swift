@@ -135,7 +135,7 @@ struct GameplayControllerView: View {
                          onMarble: { selectMarble($0) },
                          destinations: active && !submitted ? destinations : [],
                          onDestination: selectDestination,
-                         lastMove: state.lastMove, presentingMove: state.presentingMove)
+                         lastMove: state.lastMove, presentingMove: state.presentingMove, elapsedMoveMS: state.elapsedMoveMS)
             .aspectRatio(1, contentMode: .fit)
             .scaleEffect(zoom).clipped()
             .gesture(MagnifyGesture().onChanged { zoom = min(2.5, max(1, $0.magnification)) })

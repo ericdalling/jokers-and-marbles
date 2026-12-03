@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { boardLayout, home, movementFrames, outline, start, track } from "./boardGeometry";
+import { boardLayout, home, outline, start, track } from "./boardGeometry";
 import type { Move, Position, Snapshot } from "./wire";
 
 const marbleColors = ["#d83243", "#327edc", "#259351", "#dbac22", "#9756c9", "#ef7c29"];
@@ -24,8 +24,7 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
   const region = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [meshVisible, setMeshVisible] = useState(false);
-  const [animated, setAnimated] = useState<number>();
-  const [seen, setSeen] = useState(room.lastMove?.revision);
+  const [frame, setFrame] = useState({ revision: -1, ms: 0 });
   const layout = boardLayout(room.seats.length, personal.seat);
   const fit = zoom ? 1 : 1.10;
   const halfWidth = layout.halfWidth * fit;
@@ -95,13 +94,24 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
   const last = room.lastMove;
 
   useEffect(() => {
-    if (last?.revision === undefined || last.revision === seen) return;
-    setSeen(last.revision);
-    if (!room.presentingMove || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    setAnimated(last.revision);
-  }, [last?.revision, room.presentingMove, seen]);
+    const revision = last?.revision;
+    if (revision === undefined || !room.presentingMove || !last?.durationMS) return;
+    const start = performance.now() - (room.elapsedMoveMS ?? 0);
+    const duration = last.durationMS;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let handle = 0;
+    function tick() {
+      const ms = motion.matches ? duration : Math.min(duration, performance.now() - start);
+      setFrame({ revision: revision!, ms });
+      if (ms < duration) handle = requestAnimationFrame(tick);
+    }
+    tick();
+    return () => cancelAnimationFrame(handle);
+  }, [last?.revision, room.presentingMove]);
 
-  const showingMove = room.presentingMove && animated === last?.revision;
+  const elapsed = room.presentingMove
+    ? frame.revision === last?.revision ? frame.ms : room.elapsedMoveMS ?? 0
+    : Infinity;
   const destinations = new Map<string, { x: number; y: number; index: number }>();
   for (const choice of choices) {
     const step = choice.move.steps[0];
@@ -157,11 +167,19 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
               const current = layout.marblePosition(marble);
               const color = room.members.find(member => member.id === room.seats[marble.seat])?.color ?? 0;
               const canSelect = !locked && selectable.includes(index);
-              const original = last?.before[index];
-              const points = showingMove && last && original
-                ? movementFrames(layout, original, index, last.steps, last.routes) : undefined;
-              const captured = showingMove && !points && last?.before[index] &&
-                JSON.stringify(last.before[index].position) !== JSON.stringify(marble.position);
+              const segments = last?.segments?.filter(segment => segment.marble === index) ?? [];
+              const segment = segments.filter(step => step.startMS <= elapsed).pop() ?? segments[0];
+              const points = segment?.route.map(position => layout.marblePosition(marble, position));
+              let point = current;
+              let trail = "";
+              if (segment && points && points.length >= 2) {
+                const distance = Math.max(0, Math.min(1, (elapsed - segment.startMS) / segment.durationMS)) * (points.length - 1);
+                const i = Math.min(points.length - 2, Math.floor(distance));
+                const fraction = distance - i;
+                point = { x: points[i].x + (points[i + 1].x - points[i].x) * fraction,
+                  y: points[i].y + (points[i + 1].y - points[i].y) * fraction };
+                trail = [...points.slice(0, i + 1), point].map(p => `${p.x},${p.y}`).join(" ");
+              }
               const label = `Marble ${index + 1} · ${"start" in marble.position ? "start" : "home" in marble.position ? "safe base" : `track hole ${marble.position.track._0 + 1}`}`;
               return (
                 <g key={index} className={canSelect ? "marble-target" : undefined} role={canSelect ? "button" : undefined}
@@ -173,14 +191,12 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
                   } : undefined}>
                   <circle cx={current.x} cy={current.y} r="26" fill="transparent" />
                   {canSelect && <circle className={selected === index ? "selected-ring" : "marble-ring"} cx={current.x} cy={current.y} r="24" />}
-                  {captured && <circle className="capture-ring" cx={current.x} cy={current.y} r="27" />}
-                  {points && points.length > 1 ? (
-                    <circle key={last?.revision} r="20" fill={`url(#${prefix}-marble-${color})`}>
-                      <animateTransform attributeName="transform" type="translate"
-                        dur={`${Math.max(0.24, (points.length - 1) * 0.065)}s`}
-                        fill="freeze" values={points.map(point => `${point.x} ${point.y}`).join(";")} />
-                    </circle>
-                  ) : <circle cx={current.x} cy={current.y} r="20" fill={`url(#${prefix}-marble-${color})`} stroke="#21130b" strokeWidth="2" />}
+                  {points && trail && <>
+                    <polyline className="move-route" points={trail} />
+                    <circle className="marble-ring" cx={points[0].x} cy={points[0].y} r="24" />
+                    <circle className="capture-ring" cx={points[points.length - 1].x} cy={points[points.length - 1].y} r="24" />
+                  </>}
+                  <circle cx={point.x} cy={point.y} r="20" fill={`url(#${prefix}-marble-${color})`} stroke="#21130b" strokeWidth="2" />
                 </g>
               );
             })}

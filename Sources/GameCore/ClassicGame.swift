@@ -227,10 +227,15 @@ public struct ClassicGame: Sendable {
     }
     /// Reconstructs the exact legal route before applying a validated play.
     public func movementRoutes(for play: GamePlay) -> [[MarblePosition]] {
+        movementSegments(for: play).filter { !$0.displacement }.map(\.route)
+    }
+
+    func movementSegments(for play: GamePlay) -> [MovementSegment] {
         guard legalPlays().contains(play) else { return [] }
         var copy = self
         let card = hands[activeSeat][play.cardIndex]
-        var routes: [[MarblePosition]] = []
+        var segments: [MovementSegment] = []
+        var offset = 120
         for step in play.steps {
             let marble = copy.marbles[step.marble]
             let route: [MarblePosition]
@@ -251,10 +256,18 @@ public struct ClassicGame: Sendable {
                 }
                 route = candidates.min { $0.count < $1.count } ?? [marble.position, step.destination]
             }
-            routes.append(route)
+            let travel = max(1, route.count - 1) * 95
+            segments.append(MovementSegment(marble: step.marble, route: route, displacement: false, startMS: offset, durationMS: travel))
+            offset += travel
+            let other = copy.occupant(step.destination, seat: marble.seat)
             copy.apply(step)
+            if let other, other != step.marble {
+                segments.append(MovementSegment(marble: other, route: [step.destination, copy.marbles[other].position],
+                                                displacement: true, startMS: offset, durationMS: 180))
+                offset += 180
+            }
         }
-        return routes
+        return segments
     }
 
     public mutating func play(_ play: GamePlay, by seat: Int) throws {
