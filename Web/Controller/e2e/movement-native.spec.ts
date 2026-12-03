@@ -107,7 +107,7 @@ test("native board and two browser layouts sample the same live movement", async
       await confirm.click();
       await expect.poll(() => latest[actor].snapshot!.room.revision).toBeGreaterThan(previous);
       const move = latest[actor].snapshot!.room.lastMove;
-      if (move?.seat !== personal.seat || move.revision === room.lastMove?.revision ||
+      if (!move || move.seat !== personal.seat || move.revision === room.lastMove?.revision ||
         !move.segments?.some(step => step.route.length >= 4)) continue;
       const revision = move.revision!;
       const capture = async (name: string, action: () => Promise<unknown>) => {
