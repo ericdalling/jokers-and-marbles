@@ -149,7 +149,7 @@ if [[ "$DEVICE" == tv ]]; then
   sleep 8
   capture_screenshot "visual-review/tv-card-face.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
-  if [[ -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
+  if [[ "${VISUAL_TV_BASELINE:-false}" == true || -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
     xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review --baseline-card-face
     sleep 8
     capture_screenshot "visual-review/tv-card-face-before.png"
