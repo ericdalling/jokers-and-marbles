@@ -7,41 +7,144 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: '24'
+  XCODE_VERSION: '26.3'
+  XCODEGEN_VERSION: '2.49.0'
+
 jobs:
+  plan:
+    name: Validation plan
+    runs-on: ubuntu-latest
+    outputs:
+      categories: ${{ steps.classify.outputs.categories }}
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+      web: ${{ steps.classify.outputs.web }}
+      native: ${{ steps.classify.outputs.native }}
+      visual: ${{ steps.classify.outputs.visual }}
+      assets: ${{ steps.classify.outputs.assets }}
+      release: ${{ steps.classify.outputs.release }}
+      full: ${{ steps.classify.outputs.full }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve changed paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            git diff --name-only --diff-filter=ACDMRT "$BASE_SHA...HEAD" > "$RUNNER_TEMP/changed-paths.txt"
+          else
+            : > "$RUNNER_TEMP/changed-paths.txt"
+          fi
+          cat "$RUNNER_TEMP/changed-paths.txt"
+      - id: classify
+        name: Classify validation dependencies
+        run: python3 scripts/classify-ci-changes.py "$RUNNER_TEMP/changed-paths.txt"
+      - name: Test classifier and fail-closed gate
+        run: python3 -m unittest discover -s Tests/CI -v
+      - name: Publish validation plan
+        run: |
+          {
+            echo '### Validation plan'
+            echo '* Categories: `${{ steps.classify.outputs.categories }}`'
+            echo '* Web: `${{ steps.classify.outputs.web }}`'
+            echo '* Native: `${{ steps.classify.outputs.native }}`'
+            echo '* Visual: `${{ steps.classify.outputs.visual }}`'
+            echo '* Assets: `${{ steps.classify.outputs.assets }}`'
+            echo '* Release-sensitive: `${{ steps.classify.outputs.release }}`'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   web:
+    name: Web bundle and tests
+    needs: plan
+    if: needs.plan.outputs.web == 'true' || needs.plan.outputs.native == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: Web/Controller/package-lock.json
-      - name: Build browser controller
+      - name: Build immutable browser controller artifact
+        run: scripts/build-web-artifact.sh "$GITHUB_SHA"
+      - name: Run browser unit tests
+        if: needs.plan.outputs.web == 'true'
+        run: npm test
         working-directory: Web/Controller
-        run: npm ci && npm run build
-      - run: npm test
+      - name: Cache Playwright Chromium
+        if: needs.plan.outputs.web == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.65.1-chromium
+      - name: Install pinned Playwright Chromium
+        if: needs.plan.outputs.web == 'true'
+        run: npx playwright install --with-deps chromium
         working-directory: Web/Controller
-      - run: npx playwright install --with-deps chromium
-        working-directory: Web/Controller
-      - run: npm run test:e2e
+      - name: Run browser end-to-end tests
+        if: needs.plan.outputs.web == 'true'
+        run: npm run test:e2e
         working-directory: Web/Controller
         env:
           JOKERS_SCREENSHOTS: test-results/screenshots
       - uses: actions/upload-artifact@v4
         with:
+          name: browser-controller-${{ github.sha }}
+          path: Web/Controller/dist
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: needs.plan.outputs.web == 'true'
+        with:
           name: browser-gameplay-screenshots
           path: Web/Controller/test-results/screenshots
           if-no-files-found: error
-  test:
+          retention-days: 14
+
+  swift:
+    name: Swift unit and rules tests
+    needs: plan
+    if: needs.plan.outputs.native == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/repositories
+            .build/checkouts
+            ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift') }}
       - run: swift test
+
+  assets:
+    name: Approved asset validation
+    needs: plan
+    if: needs.plan.outputs.assets == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/prepare-approved-assets.py
+      - name: Validate connected board geometry
+        run: |
+          python3 -m venv "$RUNNER_TEMP/geometry-venv"
+          "$RUNNER_TEMP/geometry-venv/bin/pip" install shapely==2.2.0 svgpathtools==1.8.0
+          "$RUNNER_TEMP/geometry-venv/bin/python" scripts/validate-board-assemblies.py
+
   build:
+    name: Native simulator build (${{ matrix.scheme }})
+    needs: [plan, web]
+    if: needs.plan.outputs.native == 'true'
     runs-on: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -55,15 +158,24 @@ jobs:
             destination: generic/platform=tvOS Simulator
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: Web/Controller/package-lock.json
-      - name: Build browser controller
-        working-directory: Web/Controller
-        run: npm ci && npm run build
-      - run: brew install xcodegen
+          name: browser-controller-${{ github.sha }}
+          path: Web/Controller/dist
+      - name: Verify browser artifact provenance and checksums
+        run: python3 scripts/verify-web-artifact.py "$GITHUB_SHA" Web/Controller/dist
+      - name: Install pinned XcodeGen binary
+        run: scripts/install-xcodegen.sh
+      - name: Cache SwiftPM and compilation intermediates
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/SourcePackages
+            build/Build/Intermediates.noindex
+            ~/Library/Caches/org.swift.swiftpm
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-${{ matrix.scheme }}-${{ hashFiles('Package.swift', 'project.yml', 'Apps/**/*.swift', 'Sources/**/*.swift') }}
+          restore-keys: |
+            native-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-${{ matrix.scheme }}-
       - name: Generate app branding assets
         run: |
           python3 -m venv "$RUNNER_TEMP/branding-venv"
@@ -76,7 +188,7 @@ jobs:
           DESTINATION: ${{ matrix.destination }}
         run: |
           set -euo pipefail
-          xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Release -destination "$DESTINATION" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Release -destination "$DESTINATION" -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages CODE_SIGNING_ALLOWED=NO build
           mkdir -p dist
           APP=$(find build/Build/Products -maxdepth 2 -name "$SCHEME.app" -print -quit)
           test -n "$APP"
@@ -87,9 +199,32 @@ jobs:
           name: ${{ matrix.scheme }}
           path: dist/*.zip
           if-no-files-found: error
+          retention-days: 14
+
+  merge-gate:
+    name: Required merge gate
+    if: always()
+    needs: [plan, web, swift, assets, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require every planned validation result
+        env:
+          PLAN: >-
+            {"web":${{ needs.plan.outputs.web == 'true' || needs.plan.outputs.native == 'true' }},"swift":${{ needs.plan.outputs.native == 'true' }},"assets":${{ needs.plan.outputs.assets == 'true' }},"build":${{ needs.plan.outputs.native == 'true' }}}
+          RESULTS: >-
+            {"web":"${{ needs.web.result }}","swift":"${{ needs.swift.result }}","assets":"${{ needs.assets.result }}","build":"${{ needs.build.result }}"}
+        run: python3 scripts/merge-gate.py "$PLAN" "$RESULTS"
+      - name: Publish outcome
+        run: |
+          {
+            echo '### Required merge gate passed'
+            echo 'All planned jobs completed successfully; unplanned expensive jobs were skipped.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, build, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    needs: [merge-gate, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
