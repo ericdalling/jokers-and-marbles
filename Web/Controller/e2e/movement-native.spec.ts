@@ -69,8 +69,43 @@ test("native board and two browser layouts sample the same live movement", async
     stream.on("data", chunk => { recorderLog += chunk; });
   }
   const videoSize = () => stat(hostVideo).then(info => info.size, () => 0);
+  async function playHumanTurn() {
+    const activeClient = () => latest.findIndex(({ snapshot }) => snapshot && !snapshot.room.presentingMove &&
+      snapshot.room.activeSeat === snapshot.personal.seat && snapshot.personal.legalPlays.length > 0);
+    await expect.poll(activeClient, { timeout: 15000 }).toBeGreaterThanOrEqual(0);
+    const actor = activeClient();
+    const page = pages[actor];
+    const { room, personal } = latest[actor].snapshot!;
+    const plays = personal.legalPlays;
+    // Seeded setup includes one-hole releases. Prefer an ordinary multi-hole travel
+    // from an established board instead of measuring during startup.
+    const score = (move: (typeof plays)[number]) => {
+      const card = personal.hand[move.cardIndex];
+      const rank = "standard" in card ? card.standard.rank : 0;
+      return move.steps.reduce((total, { marble, destination }) => {
+        const from = room.marbles[marble].position;
+        return total + ("track" in from && ("track" in destination || "home" in destination)
+          ? (rank === 1 ? 1 : rank <= 10 ? rank : 10) : 1);
+      }, 0);
+    };
+    const play = [...plays].sort((a, b) => score(b) - score(a))[0];
+    await page.locator(".playing-card").nth(play.cardIndex).click();
+    await page.getByText(/^Move options/).click();
+    const choices = plays.filter(move => move.cardIndex === play.cardIndex);
+    await page.locator(".move-list li button").nth(choices.indexOf(play)).click();
+    const confirm = page.getByRole("button", { name: /^(Play selected move|Discard and pass)$/ }).first();
+    const previous = latest[actor].snapshot!.room.revision;
+    await confirm.click();
+    await expect.poll(() => latest[actor].snapshot!.room.revision).toBeGreaterThan(previous);
+    const move = latest[actor].snapshot!.room.lastMove;
+    return { move, room, personal };
+  }
   let captured = false;
   try {
+    // A stationary tvOS framebuffer can leave the simulator recorder waiting for
+    // its first frame. Drive a real opening turn before requiring recorder readiness.
+    // This warm-up is excluded; the measured move still starts only after readiness.
+    if (isTV) await playHumanTurn();
     await expect.poll(async () => {
       if (recorder.exitCode !== null || recorder.signalCode !== null) {
         throw new Error("Simulator recorder exited before capture: " + recorderLog);
@@ -79,34 +114,7 @@ test("native board and two browser layouts sample the same live movement", async
     }, { message: "Simulator recorder never signaled readiness or wrote video", timeout: 45000 }).toBe(true);
     const recordingReady = Date.now();
     for (let turn = 0; turn < 24; turn++) {
-      const activeClient = () => latest.findIndex(({ snapshot }) => snapshot && !snapshot.room.presentingMove &&
-        snapshot.room.activeSeat === snapshot.personal.seat && snapshot.personal.legalPlays.length > 0);
-      await expect.poll(activeClient, { timeout: 15000 }).toBeGreaterThanOrEqual(0);
-      const actor = activeClient();
-      const page = pages[actor];
-      const { room, personal } = latest[actor].snapshot!;
-      const plays = personal.legalPlays;
-      // Seeded setup includes one-hole releases. Prefer an ordinary multi-hole travel
-      // from an established board instead of measuring during startup.
-      const score = (move: (typeof plays)[number]) => {
-        const card = personal.hand[move.cardIndex];
-        const rank = "standard" in card ? card.standard.rank : 0;
-        return move.steps.reduce((total, { marble, destination }) => {
-          const from = room.marbles[marble].position;
-          return total + ("track" in from && ("track" in destination || "home" in destination)
-            ? (rank === 1 ? 1 : rank <= 10 ? rank : 10) : 1);
-        }, 0);
-      };
-      const play = [...plays].sort((a, b) => score(b) - score(a))[0];
-      await page.locator(".playing-card").nth(play.cardIndex).click();
-      await page.getByText(/^Move options/).click();
-      const choices = plays.filter(move => move.cardIndex === play.cardIndex);
-      await page.locator(".move-list li button").nth(choices.indexOf(play)).click();
-      const confirm = page.getByRole("button", { name: /^(Play selected move|Discard and pass)$/ }).first();
-      const previous = latest[actor].snapshot!.room.revision;
-      await confirm.click();
-      await expect.poll(() => latest[actor].snapshot!.room.revision).toBeGreaterThan(previous);
-      const move = latest[actor].snapshot!.room.lastMove;
+      const { move, room, personal } = await playHumanTurn();
       if (!move || move.seat !== personal.seat || move.revision === room.lastMove?.revision ||
         !move.segments?.some(step => step.route.length >= 4)) continue;
       const revision = move.revision!;
@@ -146,6 +154,7 @@ test("native board and two browser layouts sample the same live movement", async
   } finally {
     recorder.kill("SIGINT");
     await finished;
+    await writeFile(dir + "/host-recorder.log", recorderLog);
     for (const [i, page] of pages.entries()) {
       const video = page.video()!;
       await page.close();
