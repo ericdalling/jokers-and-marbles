@@ -12,10 +12,11 @@ declare global { interface Window { movementSamples: Record<number, Frame[]> } }
 test("native board and two browser layouts sample the same live movement", async ({ browser }) => {
   const dir = process.env.JOKERS_CAPTURE_DIR;
   test.skip(!dir, "Requires a live simulator capture");
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await mkdir(dir!, { recursive: true });
   const pages = await Promise.all([{ width: 390, height: 844 }, { width: 1180, height: 820 }]
-    .map(viewport => browser.newPage({ viewport, recordVideo: { dir: dir!, size: viewport } })));
+    .map(viewport => browser.newPage({ viewport, reducedMotion: "no-preference",
+      recordVideo: { dir: dir!, size: { width: Math.round(viewport.width / 2), height: Math.round(viewport.height / 2) } } })));
   const latest: Reply[] = [];
   for (const [i, page] of pages.entries()) {
     await page.addInitScript(() => {
@@ -44,13 +45,24 @@ test("native board and two browser layouts sample the same live movement", async
     await page.getByRole("button", { name: "Join game" }).click();
     await page.getByLabel("Toggle ready").click();
   }
+  // Let both actual game boards mount before testing motion. The mesh draws after the
+  // lobby transitions, so don't measure the initial renderer startup as motion.
+  await Promise.all(pages.map(page => expect(page.getByTestId("interactive-board")).toBeVisible()));
+  const device = process.env.JOKERS_CAPTURE_DEVICE!;
+  const isTV = process.env.DEVICE === "tv";
+  const baseline = dir + "/host-before.png";
+  if (isTV) {
+    const developerDir = (await run("xcode-select", ["-p"])).stdout.trim();
+    await run("open", ["-a", developerDir + "/Applications/Simulator.app", "--args", "-CurrentDeviceUDID", device]);
+  }
+  await run("xcrun", ["simctl", "io", device, "screenshot", baseline], { timeout: 45_000 });
   // Start the simulator recording before issuing the first play command.
   // Wall-clock brackets accompany the videos so screenshots can be correlated
   // without treating the three independent media time origins as identical.
   const recordingStart = Date.now();
   const hostVideo = dir + "/host.mp4";
-  const recorder = spawn("xcrun", ["simctl", "io", process.env.JOKERS_CAPTURE_DEVICE!, "recordVideo",
-    "--codec=h264", hostVideo], { stdio: ["ignore", "pipe", "pipe"] });
+  const recorder = spawn("xcrun", ["simctl", "io", device, "recordVideo",
+    "--codec", isTV ? "hevc" : "h264", hostVideo], { stdio: ["ignore", "pipe", "pipe"] });
   const finished = once(recorder, "exit");
   let recorderLog = "";
   for (const stream of [recorder.stdout, recorder.stderr]) {
@@ -64,37 +76,55 @@ test("native board and two browser layouts sample the same live movement", async
         throw new Error("Simulator recorder exited before capture: " + recorderLog);
       }
       return recorderLog.toLowerCase().includes("recording started") || await videoSize() > 0;
-    }, { message: "Simulator recorder never signaled readiness or wrote video", timeout: 15000 }).toBe(true);
+    }, { message: "Simulator recorder never signaled readiness or wrote video", timeout: 45000 }).toBe(true);
     const recordingReady = Date.now();
-    for (let turn = 0; turn < 16; turn++) {
-      await expect.poll(() => latest.findIndex(reply => !!reply.snapshot?.personal.legalPlays.length)).toBeGreaterThanOrEqual(0);
-      const actor = latest.findIndex(reply => !!reply.snapshot?.personal.legalPlays.length);
+    for (let turn = 0; turn < 24; turn++) {
+      const activeClient = () => latest.findIndex(({ snapshot }) => snapshot && !snapshot.room.presentingMove &&
+        snapshot.room.activeSeat === snapshot.personal.seat && snapshot.personal.legalPlays.length > 0);
+      await expect.poll(activeClient, { timeout: 15000 }).toBeGreaterThanOrEqual(0);
+      const actor = activeClient();
       const page = pages[actor];
-      const plays = latest[actor].snapshot!.personal.legalPlays;
-      const play = plays.find(move => move.steps.length) ?? plays[0];
+      const { room, personal } = latest[actor].snapshot!;
+      const plays = personal.legalPlays;
+      // Seeded setup includes one-hole releases. Prefer an ordinary multi-hole travel
+      // from an established board instead of measuring during startup.
+      const score = (move: (typeof plays)[number]) => {
+        const card = personal.hand[move.cardIndex];
+        const rank = "standard" in card ? card.standard.rank : 0;
+        return move.steps.reduce((total, { marble, destination }) => {
+          const from = room.marbles[marble].position;
+          return total + ("track" in from && ("track" in destination || "home" in destination)
+            ? (rank === 1 ? 1 : rank <= 10 ? rank : 10) : 1);
+        }, 0);
+      };
+      const play = [...plays].sort((a, b) => score(b) - score(a))[0];
       await page.locator(".playing-card").nth(play.cardIndex).click();
       await page.getByText(/^Move options/).click();
-      await page.locator(".move-list li button").first().click();
+      const choices = plays.filter(move => move.cardIndex === play.cardIndex);
+      await page.locator(".move-list li button").nth(choices.indexOf(play)).click();
       const confirm = page.getByRole("button", { name: /^(Play selected move|Discard and pass)$/ }).first();
       const previous = latest[actor].snapshot!.room.revision;
       await confirm.click();
       await expect.poll(() => latest[actor].snapshot!.room.revision).toBeGreaterThan(previous);
       const move = latest[actor].snapshot!.room.lastMove;
-      if (!move?.segments?.length) continue;
+      if (move?.seat !== personal.seat || move.revision === room.lastMove?.revision ||
+        !move.segments?.some(step => step.route.length >= 4)) continue;
       const revision = move.revision!;
       const capture = async (name: string, action: () => Promise<unknown>) => {
         const begin = Date.now();
         await action();
         return { name, begin, end: Date.now() };
       };
-      const exposures = await Promise.all([
-        capture("host", () => run("xcrun", ["simctl", "io", process.env.JOKERS_CAPTURE_DEVICE!, "screenshot", dir + "/host.png"])),
-        ...pages.map((p, i) => capture(i ? "tablet" : "phone", () => p.screenshot({ path: dir + (i ? "/tablet.png" : "/phone.png") }))),
-      ]);
       const file = process.env.JOKERS_CAPTURE_CACHE + "/move-" + revision + ".json";
       await expect.poll(() => readFile(file, "utf8").catch(() => "")).not.toBe("");
       const host: Frame[] = JSON.parse(await readFile(file, "utf8"));
       const clients = await Promise.all(pages.map(p => p.evaluate(r => window.movementSamples[r] ?? [], revision)));
+      // Videos cover the timed move. Take supporting stills afterward so screenshot processing
+      // doesn't compete with rendering during the measurement window.
+      const exposures = await Promise.all([
+        capture("host", () => run("xcrun", ["simctl", "io", device, "screenshot", dir + "/host.png"])),
+        ...pages.map((p, i) => capture(i ? "tablet" : "phone", () => p.screenshot({ path: dir + (i ? "/tablet.png" : "/phone.png") }))),
+      ]);
       const toleranceMS = 95; // One canonical travel hole.
       const errors = clients.map(frames => frames.flatMap(([wall, ms]) => {
         if (!host.length || wall < host[0][0] || wall > host[host.length - 1][0]) return [];
@@ -109,7 +139,7 @@ test("native board and two browser layouts sample the same live movement", async
       captured = true;
       break;
     }
-    if (!captured) throw new Error("No movement captured in sixteen human turns");
+    if (!captured) throw new Error("No multi-hole human movement captured in 24 turns");
     if (recorder.exitCode !== null || recorder.signalCode !== null) {
       throw new Error("Simulator recorder exited during capture: " + recorderLog);
     }
