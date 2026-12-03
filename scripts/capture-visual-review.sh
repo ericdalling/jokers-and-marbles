@@ -3,13 +3,20 @@ set -euo pipefail
 mkdir -p visual-review
 xcrun simctl list devices available -j > visual-review/devices.json
 UDID=$(python3 - "$DEVICE" <<'PY'
-import json,sys
+import json,re,sys
 kind=sys.argv[1]
 devices=json.load(open("visual-review/devices.json"))["devices"]
 prefix={"iphone":"iPhone","ipad":"iPad","tv":"Apple TV"}[kind]
 matches=[d for runtime,ds in devices.items() for d in ds if d["name"].startswith(prefix) and d.get("isAvailable")]
 if not matches: raise SystemExit("No available simulator for "+kind)
-print(matches[-1]["udid"])
+if kind == "tv":
+    candidates = [(tuple(map(int,re.findall(r"\d+", runtime.rsplit("tvOS-",1)[-1]))), device)
+                  for runtime,group in devices.items() if "tvOS-" in runtime
+                  for device in group if device.get("isAvailable") and device["name"] == "Apple TV 4K (3rd generation) (at 1080p)"]
+    if not candidates: raise SystemExit("No available 1080p Apple TV 4K simulator")
+    print(max(candidates, key=lambda candidate: candidate[0])[1]["udid"])
+else:
+    print(matches[-1]["udid"])
 PY
 )
 if [[ "$DEVICE" == tv ]]; then
@@ -62,6 +69,31 @@ capture_screenshot() {
   xcrun simctl list devices booted >&2
   return 1
 }
+if [[ "$DEVICE" == tv ]]; then
+  open -a "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID"
+  export JOKERS_VERIFY_TV_BOARD="$RUNNER_TEMP/verify-tv-board"
+  xcrun swiftc scripts/verify-tv-board.swift -o "$JOKERS_VERIFY_TV_BOARD"
+  # A booted simulator can still display the system startup overlay. Verify the
+  # public board in actual pixels before launching the connected movement fixture.
+  preflight_tv_board() {
+    xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 4 || return 1
+    for attempt in {1..8}; do
+      if xcrun simctl io "$UDID" screenshot visual-review/tv-preflight.png &&
+         "$JOKERS_VERIFY_TV_BOARD" visual-review/tv-preflight.png; then
+        xcrun simctl terminate "$UDID" "$BUNDLE"
+        return
+      fi
+      sleep 3
+    done
+    return 1
+  }
+  if ! preflight_tv_board; then
+    xcrun simctl shutdown "$UDID"
+    xcrun simctl boot "$UDID"
+    xcrun simctl bootstatus "$UDID" -b
+    preflight_tv_board
+  fi
+fi
 if [[ "$DEVICE" == iphone || "$DEVICE" == ipad || "$DEVICE" == tv ]]; then
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   URL_FILE="$DATA/Documents/browser-fixture-url.txt"

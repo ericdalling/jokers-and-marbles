@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -53,11 +53,8 @@ test("native board and two browser layouts sample the same live movement", async
   const device = process.env.JOKERS_CAPTURE_DEVICE!;
   const isTV = process.env.DEVICE === "tv";
   const baseline = dir + "/host-before.png";
-  if (isTV) {
-    const developerDir = (await run("xcode-select", ["-p"])).stdout.trim();
-    await run("open", ["-a", developerDir + "/Applications/Simulator.app", "--args", "-CurrentDeviceUDID", device]);
-  }
   await run("xcrun", ["simctl", "io", device, "screenshot", baseline], { timeout: 45_000 });
+  if (isTV) await run(process.env.JOKERS_VERIFY_TV_BOARD!, [baseline]);
   // Start the simulator recording before issuing the first play command.
   // Wall-clock brackets accompany the videos so screenshots can be correlated
   // without treating the three independent media time origins as identical.
@@ -154,6 +151,7 @@ test("native board and two browser layouts sample the same live movement", async
         capture("host", () => run("xcrun", ["simctl", "io", device, "screenshot", dir + "/host.png"])),
         ...pages.map((p, i) => capture(i ? "tablet" : "phone", () => p.screenshot({ path: dir + (i ? "/tablet.png" : "/phone.png") }))),
       ]);
+      if (isTV) await run(process.env.JOKERS_VERIFY_TV_BOARD!, [dir + "/host.png"]);
       const toleranceMS = 95; // One canonical travel hole.
       const errors = clients.map(frames => frames.flatMap(([wall, ms]) => {
         if (!host.length || wall < host[0][0] || wall > host[host.length - 1][0]) return [];
@@ -167,8 +165,14 @@ test("native board and two browser layouts sample the same live movement", async
       }
       if (isTV) {
         const first = host[0][0], last = host[host.length - 1][0];
-        expect(tvFrames.filter(frame => frame.begin <= last && frame.end >= first).length,
-          "Live tvOS framebuffer acquisitions overlapping this measured move").toBeGreaterThan(1);
+        const duringMove = tvFrames.filter(frame => frame.begin <= last && frame.end >= first);
+        expect(duringMove.length, "Native framebuffer captures during the measured turn").toBeGreaterThan(1);
+        const images = await Promise.all(duringMove.map(frame => readFile(join(framesDir, frame.file))));
+        expect(images.some(image => !image.equals(images[0])), "The measured tvOS frames must show a visible change").toBe(true);
+        for (const frame of duringMove) {
+          await copyFile(join(framesDir, frame.file), join(dir!, "move-" + revision + "-" + frame.end + ".jpg"));
+        }
+
       }
       captured = true;
       break;
