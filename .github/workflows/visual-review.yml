@@ -200,13 +200,11 @@ jobs:
           name: visual-web-base-${{ github.event.pull_request.base.sha }}
           path: ${{ runner.temp }}/visual-baseline-web
       - uses: actions/setup-node@v4
-        if: matrix.device == 'iphone'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: Web/Controller/package-lock.json
       - name: Install browser test dependencies
-        if: matrix.device == 'iphone'
         run: npm ci
         working-directory: Web/Controller
       - name: Install pinned XcodeGen binary

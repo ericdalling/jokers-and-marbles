@@ -1,3 +1,4 @@
+import { acceptSnapshot } from "./movement";
 import { JoinRoom, Lobby } from "./Lobby";
 import GameBoard from "./GameBoard";
 import { CardFace, cardName } from "./PlayingCard";
@@ -76,7 +77,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           if (reply.snapshot) {
             retries = 0;
             const next = reply.snapshot;
-            setSnapshot(current => current && current.player === next.player && current.room.revision >= next.room.revision ? current : next);
+            setSnapshot(current => acceptSnapshot(current, next));
             setOnline(true);
           }
           if (reply.error) {
@@ -203,9 +204,10 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
               )}
               <section className="hand-panel">
                 <h3>Your hand</h3>
+                {lastMove && snapshot.room.presentingMove && snapshot.room.winner === undefined && <span className="draw-back" aria-label="Face-down replacement draw">▧</span>}
                 <div className="card-hand">
                   {snapshot.personal.hand.map((playingCard, index) => (
-                    <button key={index} className="playing-card" aria-pressed={card === index} aria-label={cardName(playingCard)}
+                    <button key={index} className="playing-card" data-replacement={lastMove?.seat === snapshot.personal.seat && snapshot.room.winner === undefined && index === snapshot.personal.hand.length - 1 || undefined} aria-pressed={card === index} aria-label={cardName(playingCard)}
                       disabled={!availableCards.has(index)}
                       onClick={() => { setCard(card === index ? undefined : index); setPreview(undefined); }}>
                       <CardFace card={playingCard} />

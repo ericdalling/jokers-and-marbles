@@ -158,3 +158,6 @@ form label { display: grid; gap: .25rem; }
 .team-invitation { padding: .45rem .7rem; background: #3c2819; border-radius: .5rem; margin-block: .45rem; }
 .team-invitation p { margin: 0 0 .35rem; }
 .team-invitation button + button { margin-left: .35rem; }
+
+.playing-card[data-replacement] .card-face { outline: 2px solid #ffdb85; outline-offset: -2px; }
+.draw-back { font-size: 1.5rem; color: #ffdb85; }

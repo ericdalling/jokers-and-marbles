@@ -1,3 +1,4 @@
+import { sampleMovement } from "./movement";
 import { useEffect, useId, useRef, useState } from "react";
 import { boardLayout, home, outline, start, track } from "./boardGeometry";
 import type { Move, Position, Snapshot } from "./wire";
@@ -129,7 +130,7 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
         {seatRail(0)}
         <div className="board-viewport">
           <canvas ref={canvas} className="board-mesh" aria-hidden="true" data-visible={meshVisible} />
-          <svg data-testid="interactive-board" className="game-board" viewBox={`${-halfWidth} ${-halfHeight} ${halfWidth * 2} ${halfHeight * 2}`}>
+          <svg data-move-revision={last?.revision} data-move-ms={Number.isFinite(elapsed) ? Math.round(elapsed) : undefined} data-testid="interactive-board" className="game-board" viewBox={`${-halfWidth} ${-halfHeight} ${halfWidth * 2} ${halfHeight * 2}`}>
             <title>Marble board</title>
             <defs>
               <pattern id={`${prefix}-maple`} width="620" height="270" patternUnits="userSpaceOnUse">
@@ -167,15 +168,12 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
               const current = layout.marblePosition(marble);
               const color = room.members.find(member => member.id === room.seats[marble.seat])?.color ?? 0;
               const canSelect = !locked && selectable.includes(index);
-              const segments = last?.segments?.filter(segment => segment.marble === index) ?? [];
-              const segment = segments.filter(step => step.startMS <= elapsed).pop() ?? segments[0];
-              const points = segment?.route.map(position => layout.marblePosition(marble, position));
+              const sample = sampleMovement(last?.segments ?? [], index, elapsed);
+              const points = sample?.segment.route.map(position => layout.marblePosition(marble, position));
               let point = current;
               let trail = "";
-              if (segment && points && points.length >= 2) {
-                const distance = Math.max(0, Math.min(1, (elapsed - segment.startMS) / segment.durationMS)) * (points.length - 1);
-                const i = Math.min(points.length - 2, Math.floor(distance));
-                const fraction = distance - i;
+              if (sample && points) {
+                const { index: i, fraction } = sample;
                 point = { x: points[i].x + (points[i + 1].x - points[i].x) * fraction,
                   y: points[i].y + (points[i + 1].y - points[i].y) * fraction };
                 trail = [...points.slice(0, i + 1), point].map(p => `${p.x},${p.y}`).join(" ");

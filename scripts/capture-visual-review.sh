@@ -62,7 +62,7 @@ capture_screenshot() {
   xcrun simctl list devices booted >&2
   return 1
 }
-if [[ "$DEVICE" == iphone ]]; then
+if [[ "$DEVICE" == iphone || "$DEVICE" == ipad || "$DEVICE" == tv ]]; then
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   URL_FILE="$DATA/Documents/browser-fixture-url.txt"
   run_browser_fixture() {
@@ -92,6 +92,15 @@ if [[ "$DEVICE" == iphone ]]; then
     xcrun simctl terminate "$UDID" "$BUNDLE" || result=1
     return "$result"
   }
+  if [[ "$DEVICE" != iphone ]]; then
+    URL_FILE="$DATA/Library/Caches/browser-fixture-url.txt"
+    export JOKERS_CAPTURE_DEVICE="$UDID"
+    export JOKERS_CAPTURE_CACHE="$DATA/Library/Caches"
+    export JOKERS_CAPTURE_DIR="$PWD/visual-review/movement"
+    run_browser_fixture movement-native.spec.ts --movement-review
+  fi
+fi
+if [[ "$DEVICE" == iphone ]]; then
   browser_result=0
   run_browser_fixture "/native[.]spec[.]ts$" || browser_result=1
   JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats || browser_result=1
