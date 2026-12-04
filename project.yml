@@ -1,5 +1,7 @@
 name: JokersAndMarbles
 options:
+  # The Linux web artifact does not include the generated native catalog.
+  preGenCommand: python3 scripts/prepare-card-faces.py
   deploymentTarget:
     iOS: "17.0"
     tvOS: "17.0"
