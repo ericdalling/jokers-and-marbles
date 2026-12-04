@@ -1,6 +1,7 @@
 name: Visual review
 on:
   pull_request:
+    types: [opened, synchronize, reopened, converted_to_draft, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +21,7 @@ jobs:
     outputs:
       visual: ${{ steps.classify.outputs.visual }}
       categories: ${{ steps.classify.outputs.categories }}
+      visual-mode: ${{ steps.classify.outputs.visual_mode }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,12 +38,16 @@ jobs:
             : > "$RUNNER_TEMP/changed-paths.txt"
           fi
       - id: classify
+        env:
+          VISUAL_CI_EVENT: ${{ github.event_name }}
+          VISUAL_CI_ACTION: ${{ github.event.action }}
+          VISUAL_CI_DRAFT: ${{ github.event.pull_request.draft == true }}
         run: python3 scripts/classify-ci-changes.py "$RUNNER_TEMP/changed-paths.txt"
 
   web:
     name: Visual web artifacts
     needs: plan
-    if: needs.plan.outputs.visual == 'true'
+    if: needs.plan.outputs.visual-mode == 'run'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +85,7 @@ jobs:
   native-build:
     name: Visual native build (${{ matrix.platform }})
     needs: [plan, web]
-    if: needs.plan.outputs.visual == 'true'
+    if: needs.plan.outputs.visual-mode == 'run'
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -117,9 +123,14 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -euo pipefail
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
           git show "$BASE_SHA:Apps/Shared/PremiumCardView.swift" |
-            sed '/^struct PremiumCardBack:/,$d; s/struct PremiumCardView:/struct BaselinePremiumCardView:/' \
+            sed '/^struct PremiumCardBack:/,$d; s/struct PremiumCardView:/struct BaselinePremiumCardView:/; s/DEBUG && CARD_FACE_BASELINE && targetEnvironment(simulator)/false/' \
             > Apps/Shared/BaselinePremiumCardView.generated.swift
+          grep -q "^struct BaselinePremiumCardView:" Apps/Shared/BaselinePremiumCardView.generated.swift
           python3 - <<'PYTHON'
           from pathlib import Path
           project = Path("project.yml")
@@ -173,7 +184,7 @@ jobs:
   screenshots:
     name: Visual capture (${{ matrix.device }})
     needs: [plan, web, native-build]
-    if: needs.plan.outputs.visual == 'true'
+    if: needs.plan.outputs.visual-mode == 'run'
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -220,6 +231,7 @@ jobs:
           DEVICE: ${{ matrix.device }}
           BASELINE_WEB_DIST: ${{ runner.temp }}/visual-baseline-web
           VISUAL_DERIVED_DATA: ${{ runner.temp }}/visual-build
+          VISUAL_TV_BASELINE: ${{ matrix.device == 'tv' && github.event_name == 'pull_request' }}
           VISUAL_SKIP_BUILD: '1'
         run: bash scripts/capture-visual-review.sh
       - uses: actions/upload-artifact@v4
@@ -239,8 +251,29 @@ jobs:
       - uses: actions/checkout@v4
       - name: Require complete planned visual evidence
         env:
+          VISUAL_MODE: ${{ needs.plan.outputs.visual-mode }}
           PLAN: >-
-            {"web":${{ needs.plan.outputs.visual == 'true' }},"native-build":${{ needs.plan.outputs.visual == 'true' }},"screenshots":${{ needs.plan.outputs.visual == 'true' }}}
+            {"web":${{ needs.plan.outputs.visual-mode == 'run' }},"native-build":${{ needs.plan.outputs.visual-mode == 'run' }},"screenshots":${{ needs.plan.outputs.visual-mode == 'run' }}}
           RESULTS: >-
             {"web":"${{ needs.web.result }}","native-build":"${{ needs.native-build.result }}","screenshots":"${{ needs.screenshots.result }}"}
-        run: python3 scripts/merge-gate.py "$PLAN" "$RESULTS"
+        run: |
+          set -euo pipefail
+          case "$VISUAL_MODE" in
+            draft-warning)
+              msg="Full visual review deferred on this draft. Select Ready for review when this revision is ready to merge."
+              echo "::warning::$msg"
+              printf '%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            awaiting-request)
+              msg="Visual review required for this revision. When ready to merge, convert the PR to draft if needed, then select Ready for review."
+              echo "::notice::$msg"
+              printf '%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+            not-required|run) ;;
+            *)
+              echo "::error::Visual plan missing or invalid."
+              exit 1
+              ;;
+          esac
+          python3 scripts/merge-gate.py "$PLAN" "$RESULTS"
