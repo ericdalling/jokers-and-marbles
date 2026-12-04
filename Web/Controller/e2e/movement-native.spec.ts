@@ -11,6 +11,10 @@ const run = promisify(execFile);
 type Frame = [wallMS: number, moveMS: number];
 declare global { interface Window { movementSamples: Record<number, Frame[]> } }
 
+// Keep the action/DOM trace and the two browser videos, but don't simultaneously
+// screencast both pages again for the trace while the simulator is recording.
+test.use({ trace: { mode: "retain-on-failure", screenshots: false } });
+
 test("native board and two browser layouts sample the same live movement", async ({ browser }) => {
   const dir = process.env.JOKERS_CAPTURE_DIR;
   test.skip(!dir, "Requires a live simulator capture");
@@ -20,7 +24,33 @@ test("native board and two browser layouts sample the same live movement", async
     .map(viewport => browser.newPage({ viewport, reducedMotion: "no-preference",
       recordVideo: { dir: dir!, size: { width: Math.round(viewport.width / 2), height: Math.round(viewport.height / 2) } } })));
   const latest: Reply[] = [];
+  const deliveries: Map<number, { frameWallMS: number; observerWallMS: number; hostElapsedMS: number }>[] =
+    pages.map(() => new Map());
   for (const [i, page] of pages.entries()) {
+    // CDP supplies the browser's network timestamp, independent of React's
+    // render loop and of delays delivering the event to the test process.
+    const cdp = await page.context().newCDPSession(page);
+    let wallOffsetMS: number | undefined;
+    const gameSockets = new Set<string>();
+    cdp.on("Network.webSocketCreated", ({ requestId, url }) => {
+      if (new URL(url).pathname === "/game") gameSockets.add(requestId);
+    });
+    cdp.on("Network.webSocketClosed", ({ requestId }) => gameSockets.delete(requestId));
+    cdp.on("Network.requestWillBeSent", ({ timestamp, wallTime }) => {
+      wallOffsetMS = (wallTime - timestamp) * 1000;
+    });
+    cdp.on("Network.webSocketFrameReceived", ({ requestId, timestamp, response }) => {
+      if (!gameSockets.has(requestId) || response.opcode !== 1 || wallOffsetMS === undefined) return;
+      const room = (JSON.parse(response.payloadData) as Reply).snapshot?.room;
+      const revision = room?.lastMove?.revision;
+      if (!room?.presentingMove || revision === undefined || deliveries[i].has(revision)) return;
+      deliveries[i].set(revision, {
+        frameWallMS: timestamp * 1000 + wallOffsetMS,
+        observerWallMS: Date.now(),
+        hostElapsedMS: room.elapsedMoveMS ?? 0,
+      });
+    });
+    await cdp.send("Network.enable");
     await page.addInitScript(() => {
       window.movementSamples = {};
       // Record when React actually updates the board, without a second animation-frame loop.
@@ -152,7 +182,10 @@ test("native board and two browser layouts sample the same live movement", async
         const nearest = host.reduce((a, b) => Math.abs(a[0] - wall) <= Math.abs(b[0] - wall) ? a : b);
         return [Math.abs(nearest[1] - ms)];
       }));
-      const timing = { move, toleranceMS, recordingStart, recordingReady, host, clients, errors };
+      const timing = {
+        move, toleranceMS, recordingStart, recordingReady, host, clients, errors,
+        browserDeliveries: deliveries.map(delivery => delivery.get(revision) ?? null),
+      };
       await writeFile(dir + "/timing.json", JSON.stringify(timing, null, 2));
       for (const [i, error] of errors.entries()) {
         expect(error.length, `Client ${i}: ${clients[i].length} browser samples, ${host.length} host samples`).toBeGreaterThan(1);
