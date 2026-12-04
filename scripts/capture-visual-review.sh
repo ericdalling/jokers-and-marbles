@@ -3,13 +3,22 @@ set -euo pipefail
 mkdir -p visual-review
 xcrun simctl list devices available -j > visual-review/devices.json
 UDID=$(python3 - "$DEVICE" <<'PY'
-import json,sys
+import json,re,sys
 kind=sys.argv[1]
 devices=json.load(open("visual-review/devices.json"))["devices"]
 prefix={"iphone":"iPhone","ipad":"iPad","tv":"Apple TV"}[kind]
 matches=[d for runtime,ds in devices.items() for d in ds if d["name"].startswith(prefix) and d.get("isAvailable")]
 if not matches: raise SystemExit("No available simulator for "+kind)
-print(matches[-1]["udid"])
+if kind == "tv":
+    candidates = [(tuple(map(int, re.findall(r"\d+", runtime.rsplit("tvOS-", 1)[-1]))), device)
+                  for runtime, group in devices.items() if "tvOS-" in runtime
+                  for device in group if device.get("isAvailable") and device["name"] == "Apple TV 4K (3rd generation) (at 1080p)"]
+    if not candidates: raise SystemExit("No available 1080p Apple TV 4K simulator")
+    version, device = max(candidates, key=lambda candidate: candidate[0])
+    print("Selected tvOS " + ".".join(map(str, version)) + " " + device["name"], file=sys.stderr)
+    print(device["udid"])
+else:
+    print(matches[-1]["udid"])
 PY
 )
 if [[ "$DEVICE" == tv ]]; then
@@ -40,6 +49,9 @@ fi
 APP=$(find "$VISUAL_DERIVED_DATA/Build/Products" -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
+if [[ "$DEVICE" == tv ]]; then
+  open -a "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID"
+fi
 capture_screenshot() {
   local output="$1"
   local attempt attempts=3
@@ -140,7 +152,7 @@ if [[ "$DEVICE" == tv ]]; then
   sleep 8
   capture_screenshot "visual-review/tv-card-face.png"
   xcrun simctl terminate "$UDID" "$BUNDLE"
-  if [[ -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
+  if [[ "${VISUAL_TV_BASELINE:-false}" == true || -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
     xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review --baseline-card-face
     sleep 8
     capture_screenshot "visual-review/tv-card-face-before.png"

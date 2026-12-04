@@ -73,7 +73,7 @@ def classify(paths: list[str]) -> dict[str, bool | str]:
     }
 
 
-def visual_mode(required: bool, event: str, action: str) -> str:
+def visual_mode(required: bool, event: str, action: str, *, draft: bool = False) -> str:
     """A push cannot authorize visual runner spending for a new revision."""
     if event == "workflow_dispatch":
         return "run"
@@ -81,7 +81,9 @@ def visual_mode(required: bool, event: str, action: str) -> str:
         raise ValueError(f"Unexpected visual validation event: {event}")
     if not required:
         return "not-required"
-    return "run" if action == "ready_for_review" else "awaiting-request"
+    if action == "ready_for_review":
+        return "run"
+    return "draft-warning" if draft else "awaiting-request"
 
 
 def main() -> None:
@@ -92,7 +94,10 @@ def main() -> None:
     result = classify(paths)
     visual_event = os.environ.get("VISUAL_CI_EVENT")
     if visual_event:
-        result["visual_mode"] = visual_mode(result["visual"], visual_event, os.environ.get("VISUAL_CI_ACTION", ""))
+        result["visual_mode"] = visual_mode(
+            result["visual"], visual_event, os.environ.get("VISUAL_CI_ACTION", ""),
+            draft=os.environ.get("VISUAL_CI_DRAFT") == "true",
+        )
     print(json.dumps(result, sort_keys=True))
     output = pathlib.Path(str(os.environ.get("GITHUB_OUTPUT", "")))
     if str(output) != ".":
