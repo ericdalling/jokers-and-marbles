@@ -12,6 +12,7 @@ concurrency:
 env:
   NODE_VERSION: '24'
   XCODEGEN_VERSION: '2.49.0'
+  XCODE_VERSION: '26.3'
   DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
 jobs:
@@ -147,16 +148,11 @@ jobs:
         run: |
           python3 scripts/prepare-approved-assets.py
           xcodegen generate
-      - name: Cache visual SwiftPM and compilation intermediates
+      - name: Cache visual Swift dependency repositories
         uses: actions/cache@v4
         with:
-          path: |
-            .ci/visual-build/SourcePackages
-            .ci/visual-build/Build/Intermediates.noindex
-            ~/Library/Caches/org.swift.swiftpm
-          key: visual-${{ runner.os }}-${{ runner.arch }}-xcode26-sim-arm64-${{ matrix.platform }}-${{ hashFiles('Package.swift', 'project.yml', 'Apps/**/*.swift', 'Sources/**/*.swift', 'Tests/VisualReview/**/*.swift') }}
-          restore-keys: |
-            visual-${{ runner.os }}-${{ runner.arch }}-xcode26-sim-arm64-${{ matrix.platform }}-
+          path: .ci/visual-build/SourcePackages/repositories
+          key: visual-swift-sources-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'project.yml', '**/Package.resolved') }}
       - name: Build reusable simulator products
         env:
           SCHEME: ${{ matrix.scheme }}

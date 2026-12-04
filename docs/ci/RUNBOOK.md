@@ -23,9 +23,11 @@ Use **Actions → Visual review → Run workflow** for an occasional full regres
 
 CI simulator builds and the downloadable unsigned simulator apps target ARM64 (Apple silicon Macs). Intel simulator binaries are not produced. CI checks the executable architecture before uploading each simulator app. This does not change the signed iOS and tvOS device archives or TestFlight.
 
-Use the Xcode build timing summary to compare equivalent simulator jobs on the same source, SDK and runner image. Report elapsed time separately from runner queue and note whether the cache was cold, fallback or exact. The simulator cache is namespaced by architecture, so the first ARM64-only run is expected to be cold.
+Use the Xcode build timing summary to compare equivalent simulator jobs on the same source, SDK and runner image. Report elapsed time separately from runner queue and note whether the cache was cold, fallback or exact. The first run under a new simulator cache key is expected to be cold.
 
 ## Cache verification
+
+Native and visual builds cache Swift package repository downloads, not multi-hundred-megabyte compilation intermediates. Keys include runner architecture, Xcode version, and dependency definitions and resolution files when present. Native app branding uses an exact cache keyed by artwork, generator, and pinned Pillow requirements; missing output falls back to generation. Pillow downloads have a separate cache for that fallback. TestFlight remains independent.
 
 1. A clean run is one where the Actions cache reports a miss. Confirm the workflow builds and tests successfully.
 2. Rerun the exact commit to exercise exact-key warm caches. Confirm checksum verification and all tests pass.
