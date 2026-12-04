@@ -66,6 +66,8 @@ class VisualPolicyTests(unittest.TestCase):
     def test_commit_events_never_launch_full_visuals(self):
         for action in ("opened", "synchronize", "reopened", "converted_to_draft"):
             self.assertEqual("awaiting-request", classifier.visual_mode(True, "pull_request", action))
+            self.assertEqual("draft-warning", classifier.visual_mode(True, "pull_request", action, draft=True))
+        self.assertEqual("not-required", classifier.visual_mode(False, "pull_request", "synchronize", draft=True))
 
     def test_ready_for_review_runs_only_for_relevant_changes(self):
         self.assertEqual("run", classifier.visual_mode(True, "pull_request", "ready_for_review"))

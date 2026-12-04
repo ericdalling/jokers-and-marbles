@@ -41,6 +41,7 @@ jobs:
         env:
           VISUAL_CI_EVENT: ${{ github.event_name }}
           VISUAL_CI_ACTION: ${{ github.event.action }}
+          VISUAL_CI_DRAFT: ${{ github.event.pull_request.draft == true }}
         run: python3 scripts/classify-ci-changes.py "$RUNNER_TEMP/changed-paths.txt"
 
   web:
@@ -258,6 +259,11 @@ jobs:
         run: |
           set -euo pipefail
           case "$VISUAL_MODE" in
+            draft-warning)
+              msg="Full visual review deferred on this draft. Select Ready for review when this revision is ready to merge."
+              echo "::warning::$msg"
+              printf '%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+              ;;
             awaiting-request)
               msg="Visual review required for this revision. When ready to merge, convert the PR to draft if needed, then select Ready for review."
               echo "::notice::$msg"
