@@ -11,6 +11,14 @@ swift test
 
 On macOS, run `scripts/install-xcodegen.sh`, `xcodegen generate`, then the relevant `xcodebuild` command from the workflow.
 
+## Fast PR checks and on-demand visual review
+
+Work in a draft PR. Each push runs normal CI, with the classifier selecting the needed web, Swift, asset and native checks. The Visual review workflow only runs its lightweight plan/gate on routine PR events. For UI, movement, protocol, assets and other changes classified as visual, the gate reports that evidence has not yet been requested. That is not a build failure.
+
+When the exact revision is ready to merge, select **Ready for review**. This launches all planned simulator captures in the PR's merge context. For an already-ready PR (or after another push), convert it to draft first, then select **Ready for review**. A new push does not carry over a previous green visual gate. Before merging, verify the visual and regular gates for the current revision and that the base has not moved since validation. For unrelated changes the visual gate passes without starting any Mac runners.
+
+Use **Actions → Visual review → Run workflow** for an occasional full regression run on a chosen ref. Such a run does not replace the PR's own visual gate. There are no scheduled runs. Branch enforcement, if enabled, should require both gates; if not, verify both before merging rather than relying on the Merge button.
+
 ## Cache verification
 
 1. A clean run is one where the Actions cache reports a miss. Confirm the workflow builds and tests successfully.

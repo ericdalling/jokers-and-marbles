@@ -57,6 +57,26 @@ class ClassificationTests(unittest.TestCase):
         self.assertTrue(result["visual"])
 
 
+class VisualPolicyTests(unittest.TestCase):
+    def test_native_ui_and_capture_harness_require_visual_evidence(self):
+        for path in ("Apps/TV/BoardView.swift", "Tests/VisualReview/Capture.swift", "scripts/capture-visual-review.sh"):
+            with self.subTest(path=path):
+                self.assertTrue(classifier.classify([path])["visual"])
+
+    def test_commit_events_never_launch_full_visuals(self):
+        for action in ("opened", "synchronize", "reopened", "converted_to_draft"):
+            self.assertEqual("awaiting-request", classifier.visual_mode(True, "pull_request", action))
+
+    def test_ready_for_review_runs_only_for_relevant_changes(self):
+        self.assertEqual("run", classifier.visual_mode(True, "pull_request", "ready_for_review"))
+        self.assertEqual("not-required", classifier.visual_mode(False, "pull_request", "ready_for_review"))
+
+    def test_manual_regression_run_is_explicit_and_always_full(self):
+        self.assertEqual("run", classifier.visual_mode(False, "workflow_dispatch", ""))
+        with self.assertRaises(ValueError):
+            classifier.visual_mode(True, "schedule", "")
+
+
 class MergeGateTests(unittest.TestCase):
     def test_required_success_and_expected_skip_pass(self):
         self.assertEqual([], gate.validate({"web": True, "native": False}, {"web": "success", "native": "skipped"}))

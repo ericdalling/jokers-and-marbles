@@ -1,6 +1,7 @@
 name: Visual review
 on:
   pull_request:
+    types: [opened, synchronize, reopened, converted_to_draft, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +21,7 @@ jobs:
     outputs:
       visual: ${{ steps.classify.outputs.visual }}
       categories: ${{ steps.classify.outputs.categories }}
+      visual-mode: ${{ steps.classify.outputs.visual_mode }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,12 +38,15 @@ jobs:
             : > "$RUNNER_TEMP/changed-paths.txt"
           fi
       - id: classify
+        env:
+          VISUAL_CI_EVENT: ${{ github.event_name }}
+          VISUAL_CI_ACTION: ${{ github.event.action }}
         run: python3 scripts/classify-ci-changes.py "$RUNNER_TEMP/changed-paths.txt"
 
   web:
     name: Visual web artifacts
     needs: plan
-    if: needs.plan.outputs.visual == 'true'
+    if: needs.plan.outputs.visual-mode == 'run'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +84,7 @@ jobs:
   native-build:
     name: Visual native build (${{ matrix.platform }})
     needs: [plan, web]
-    if: needs.plan.outputs.visual == 'true'
+    if: needs.plan.outputs.visual-mode == 'run'
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -173,7 +178,7 @@ jobs:
   screenshots:
     name: Visual capture (${{ matrix.device }})
     needs: [plan, web, native-build]
-    if: needs.plan.outputs.visual == 'true'
+    if: needs.plan.outputs.visual-mode == 'run'
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -239,8 +244,24 @@ jobs:
       - uses: actions/checkout@v4
       - name: Require complete planned visual evidence
         env:
+          VISUAL_MODE: ${{ needs.plan.outputs.visual-mode }}
           PLAN: >-
-            {"web":${{ needs.plan.outputs.visual == 'true' }},"native-build":${{ needs.plan.outputs.visual == 'true' }},"screenshots":${{ needs.plan.outputs.visual == 'true' }}}
+            {"web":${{ needs.plan.outputs.visual-mode == 'run' }},"native-build":${{ needs.plan.outputs.visual-mode == 'run' }},"screenshots":${{ needs.plan.outputs.visual-mode == 'run' }}}
           RESULTS: >-
             {"web":"${{ needs.web.result }}","native-build":"${{ needs.native-build.result }}","screenshots":"${{ needs.screenshots.result }}"}
-        run: python3 scripts/merge-gate.py "$PLAN" "$RESULTS"
+        run: |
+          set -euo pipefail
+          case "$VISUAL_MODE" in
+            awaiting-request)
+              msg="Visual review required for this revision. When ready to merge, convert the PR to draft if needed, then select Ready for review."
+              echo "::notice::$msg"
+              printf '%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+              ;;
+            not-required|run) ;;
+            *)
+              echo "::error::Visual plan missing or invalid."
+              exit 1
+              ;;
+          esac
+          python3 scripts/merge-gate.py "$PLAN" "$RESULTS"
