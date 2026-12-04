@@ -187,6 +187,13 @@ for N in 4 5 6; do
   terminate_app
 done
 if [[ "$DEVICE" == ipad ]]; then
+  # Isolate XCTest from preceding fixtures without rebuilding native products.
+  echo "Resetting iPad application and simulator state before host visual tests"
+  xcrun simctl uninstall "$UDID" "$BUNDLE"
+  xcrun simctl shutdown "$UDID"
+  xcrun simctl boot "$UDID"
+  xcrun simctl bootstatus "$UDID" -b
+  xcrun simctl install "$UDID" "$APP"
   if [[ -n "$VISUAL_BASELINE_WEB_DIST" ]]; then
     TEST_BUNDLE=$(find "$VISUAL_DERIVED_DATA/Build/Products" -name 'JokersControllerVisualTests.xctest' -type d | head -1)
     test -n "$TEST_BUNDLE"
