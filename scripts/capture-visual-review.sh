@@ -47,6 +47,26 @@ fi
 APP=$(find "$VISUAL_DERIVED_DATA/Build/Products" -name "$SCHEME.app" -type d | head -1)
 test -n "$APP"
 xcrun simctl install "$UDID" "$APP"
+# Only an already-stopped application is a benign cleanup condition.
+# During a capture, an unexpected exit is still a failed verification.
+terminate_app() {
+  local output status
+  if output=$(xcrun simctl terminate "$UDID" "$BUNDLE" 2>&1); then
+    return 0
+  else
+    status=$?
+  fi
+  printf '%s\n' "$output" >&2
+  if [[ "$status" -eq 3 && "$output" == *"NSPOSIXErrorDomain, code=3"* && "$output" == *"found nothing to terminate"* ]]; then
+    echo "Application already stopped; collecting exit diagnostics" >&2
+    xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate "process == 'ReportCrash' OR eventMessage CONTAINS[c] '$BUNDLE'" >> "visual-review/$DEVICE-app-exits.log" 2>&1 || true
+    if [[ "${1:-}" == cleanup ]]; then
+      return 0
+    fi
+    echo "Application exited before expected termination" >&2
+  fi
+  return "$status"
+}
 capture_screenshot() {
   local output="$1"
   local attempt attempts=3
@@ -80,8 +100,8 @@ if [[ "$DEVICE" == tv ]]; then
     for attempt in {1..8}; do
       if xcrun simctl io "$UDID" screenshot visual-review/tv-preflight.png &&
          "$JOKERS_VERIFY_TV_BOARD" visual-review/tv-preflight.png; then
-        xcrun simctl terminate "$UDID" "$BUNDLE"
-        return
+        terminate_app || return $?
+        return 0
       fi
       sleep 3
     done
@@ -121,7 +141,11 @@ if [[ "$DEVICE" == iphone || "$DEVICE" == ipad || "$DEVICE" == tv ]]; then
       echo "Browser simulator fixture did not publish a join URL" >&2
       result=1
     fi
-    xcrun simctl terminate "$UDID" "$BUNDLE" || result=1
+    if [[ "$result" -ne 0 ]]; then
+      terminate_app cleanup || result=1
+    else
+      terminate_app || result=1
+    fi
     return "$result"
   }
   if [[ "$DEVICE" != iphone ]]; then
@@ -154,13 +178,13 @@ if [[ "$DEVICE" == iphone ]]; then
     exit 1
   fi
   capture_screenshot "visual-review/iphone-embedded-host-lobby.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
 fi
 for N in 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
   sleep 8
   capture_screenshot "visual-review/$DEVICE-gameplay-$N.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
 done
 if [[ "$DEVICE" == ipad ]]; then
   if [[ -n "$VISUAL_BASELINE_WEB_DIST" ]]; then
@@ -180,24 +204,24 @@ if [[ "$DEVICE" == tv ]]; then
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review
   sleep 8
   capture_screenshot "visual-review/tv-card-face.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
   if [[ "${VISUAL_TV_BASELINE:-false}" == true || -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
     xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review --baseline-card-face
     sleep 8
     capture_screenshot "visual-review/tv-card-face-before.png"
-    xcrun simctl terminate "$UDID" "$BUNDLE"
+    terminate_app
   fi
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --long-names
   sleep 8
   capture_screenshot "visual-review/tv-gameplay-long-names.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
   xcrun simctl launch "$UDID" "$BUNDLE" --host-lobby
   sleep 8
   capture_screenshot "visual-review/tv-lobby.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
 fi
 xcrun simctl launch "$UDID" "$BUNDLE"
 sleep 8
 capture_screenshot "visual-review/$DEVICE-landing.png"
-xcrun simctl terminate "$UDID" "$BUNDLE"
+terminate_app
 printf '%s\n' "$GITHUB_SHA" > visual-review/commit.txt
