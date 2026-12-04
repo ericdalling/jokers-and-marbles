@@ -131,6 +131,7 @@ test("native board and two browser layouts sample the same live movement", async
       return recorderLog.toLowerCase().includes("recording started") || await videoSize() > 0;
     }, { message: "Simulator recorder never signaled readiness or wrote video", timeout: 45000 }).toBe(true);
     const recordingReady = Date.now();
+    const tvCaptureAttempts: { revision: number; first: number; last: number; frames: number }[] = [];
     for (let turn = 0; turn < 24; turn++) {
       const { move, room, personal } = await playHumanTurn();
       if (!move || move.seat !== personal.seat || move.revision === room.lastMove?.revision ||
@@ -145,28 +146,35 @@ test("native board and two browser layouts sample the same live movement", async
       await expect.poll(() => readFile(file, "utf8").catch(() => "")).not.toBe("");
       const host: Frame[] = JSON.parse(await readFile(file, "utf8"));
       const clients = await Promise.all(pages.map(p => p.evaluate(r => window.movementSamples[r] ?? [], revision)));
-      // Videos cover the timed move. Take supporting stills afterward so screenshot processing
-      // doesn't compete with rendering during the measurement window.
-      const exposures = await Promise.all([
-        capture("host", () => run("xcrun", ["simctl", "io", device, "screenshot", dir + "/host.png"])),
-        ...pages.map((p, i) => capture(i ? "tablet" : "phone", () => p.screenshot({ path: dir + (i ? "/tablet.png" : "/phone.png") }))),
-      ]);
-      if (isTV) await run(process.env.JOKERS_VERIFY_TV_BOARD!, [dir + "/host.png"]);
       const toleranceMS = 95; // One canonical travel hole.
       const errors = clients.map(frames => frames.flatMap(([wall, ms]) => {
         if (!host.length || wall < host[0][0] || wall > host[host.length - 1][0]) return [];
         const nearest = host.reduce((a, b) => Math.abs(a[0] - wall) <= Math.abs(b[0] - wall) ? a : b);
         return [Math.abs(nearest[1] - ms)];
       }));
-      await writeFile(dir + "/timing.json", JSON.stringify({ move, toleranceMS, recordingStart, recordingReady, exposures, host, clients, errors }, null, 2));
+      const timing = { move, toleranceMS, recordingStart, recordingReady, host, clients, errors };
+      await writeFile(dir + "/timing.json", JSON.stringify(timing, null, 2));
       for (const [i, error] of errors.entries()) {
         expect(error.length, `Client ${i}: ${clients[i].length} browser samples, ${host.length} host samples`).toBeGreaterThan(1);
         expect(Math.max(...error)).toBeLessThanOrEqual(toleranceMS);
       }
       if (isTV) {
         const first = host[0][0], last = host[host.length - 1][0];
+        // Finish the in-flight grab before judging coverage. Avoid issuing the
+        // supporting simulator screenshot until the timed framebuffer evidence is secured.
+        await expect.poll(() => {
+          if (captureError) throw captureError;
+          return tvFrames.at(-1)?.end ?? 0;
+        }, { message: "Finish framebuffer capture for the measured turn", timeout: 16_000 }).toBeGreaterThanOrEqual(last);
         const duringMove = tvFrames.filter(frame => frame.begin <= last && frame.end >= first);
-        expect(duringMove.length, "Native framebuffer captures during the measured turn").toBeGreaterThan(1);
+        tvCaptureAttempts.push({ revision, first, last, frames: duringMove.length });
+        await writeFile(dir + "/tv-capture-attempts.json", JSON.stringify(tvCaptureAttempts, null, 2));
+        if (duringMove.length < 2) {
+          // Retry missing evidence in this same job, not timing or visual-test failures.
+          // A macOS runner can stall an individual simctl screenshot for several seconds.
+          if (tvCaptureAttempts.length < 3) continue;
+          throw new Error("Apple TV delivered fewer than two framebuffer captures on each of three timed turns");
+        }
         const images = await Promise.all(duringMove.map(frame => readFile(join(framesDir, frame.file))));
         expect(images.some(image => !image.equals(images[0])), "The measured tvOS frames must show a visible change").toBe(true);
         for (const frame of duringMove) {
@@ -174,10 +182,18 @@ test("native board and two browser layouts sample the same live movement", async
         }
 
       }
+      // Videos cover the timed move. Take supporting stills afterward so screenshot processing
+      // doesn't compete with rendering during the measurement window.
+      const exposures = await Promise.all([
+        capture("host", () => run("xcrun", ["simctl", "io", device, "screenshot", dir + "/host.png"])),
+        ...pages.map((p, i) => capture(i ? "tablet" : "phone", () => p.screenshot({ path: dir + (i ? "/tablet.png" : "/phone.png") }))),
+      ]);
+      if (isTV) await run(process.env.JOKERS_VERIFY_TV_BOARD!, [dir + "/host.png"]);
+      await writeFile(dir + "/timing.json", JSON.stringify({ ...timing, exposures }, null, 2));
       captured = true;
       break;
     }
-    if (!captured) throw new Error("No multi-hole human movement captured in 24 turns");
+    if (!captured) throw new Error("No multi-hole human movement with complete capture evidence in 24 turns");
     if (recorder && (recorder.exitCode !== null || recorder.signalCode !== null)) {
       throw new Error("Simulator recorder exited during capture: " + recorderLog);
     }
