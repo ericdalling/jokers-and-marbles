@@ -1,0 +1,114 @@
+name: PR 88 tvOS single-runner experiment
+on:
+  push:
+    branches: [diagnostic/pr88-tvos-single-runner]
+    paths: ['.github/workflows/pr88-tvos-single-runner.yml']
+permissions:
+  contents: read
+env:
+  SOURCE_SHA: af521035fc545555208e836bd9413a59d0bdb5d0
+  BASE_SHA: 2f0391d10172a126e3b6ace63059e58e2fe25d16
+  NODE_VERSION: '24'
+  XCODEGEN_VERSION: '2.49.0'
+  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+jobs:
+  web:
+    name: Build identical web input on Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: Web/Controller/package-lock.json
+      - name: Build pinned web input
+        run: scripts/build-web-artifact.sh "$SOURCE_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-pr88-ab
+          path: Web/Controller/dist
+          retention-days: 7
+          if-no-files-found: error
+  single-runner:
+    name: Build and capture Apple TV on one runner
+    needs: web
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-pr88-ab
+          path: Web/Controller/dist
+      - name: Verify pinned web input
+        run: python3 scripts/verify-web-artifact.py "$SOURCE_SHA" Web/Controller/dist
+      - name: Prepare pinned base tvOS discard renderer
+        run: |
+          set -euo pipefail
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
+          git show "$BASE_SHA:Apps/Shared/PremiumCardView.swift" |
+            sed '/^struct PremiumCardBack:/,$d; s/struct PremiumCardView:/struct BaselinePremiumCardView:/; s/DEBUG && CARD_FACE_BASELINE && targetEnvironment(simulator)/false/' \
+            > Apps/Shared/BaselinePremiumCardView.generated.swift
+          grep -q "^struct BaselinePremiumCardView:" Apps/Shared/BaselinePremiumCardView.generated.swift
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          project = Path("project.yml")
+          data = project.read_text()
+          target = "        PRODUCT_BUNDLE_IDENTIFIER: com.ericdalling.jokersandmarbles.tv"
+          assert data.count(target + "\n") == 1
+          project.write_text(data.replace(target + "\n",
+              '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG CARD_FACE_BASELINE"\n' + target + "\n"))
+          PYTHON
+      - name: Install pinned XcodeGen
+        run: scripts/install-xcodegen.sh
+      - name: Prepare approved assets and generate project
+        run: |
+          python3 scripts/prepare-approved-assets.py
+          xcodegen generate
+      - name: Build tvOS product without transferring it to another runner
+        run: |
+          xcodebuild -project JokersAndMarbles.xcodeproj -scheme JokersTV -configuration Debug \
+            -destination 'generic/platform=tvOS Simulator' -derivedDataPath "$RUNNER_TEMP/visual-build" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/visual-build/SourcePackages" \
+            CODE_SIGNING_ALLOWED=NO ASSETCATALOG_COMPILER_APPICON_NAME= build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: Web/Controller/package-lock.json
+      - name: Install the same browser test dependencies
+        working-directory: Web/Controller
+        run: npm ci
+      - name: Make framebuffer movie encoder available
+        run: command -v ffmpeg || brew install ffmpeg
+      - name: Install browser video recorder
+        working-directory: Web/Controller
+        run: npx --no-install playwright install ffmpeg
+      - name: Run unmodified Apple TV capture and 95 ms check
+        env:
+          DEVICE: tv
+          VISUAL_DERIVED_DATA: ${{ runner.temp }}/visual-build
+          VISUAL_TV_BASELINE: 'true'
+          VISUAL_SKIP_BUILD: '1'
+        run: |
+          printf 'Tested source: %s\n' "$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p visual-review
+          printf '%s\n' "$SOURCE_SHA" > visual-review/source-commit.txt
+          bash scripts/capture-visual-review.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-single-runner-evidence
+          path: visual-review/
+          retention-days: 14
+          if-no-files-found: warn
