@@ -173,9 +173,9 @@ jobs:
             build/SourcePackages
             build/Build/Intermediates.noindex
             ~/Library/Caches/org.swift.swiftpm
-          key: native-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-${{ matrix.scheme }}-${{ hashFiles('Package.swift', 'project.yml', 'Apps/**/*.swift', 'Sources/**/*.swift') }}
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-sim-arm64-${{ matrix.scheme }}-${{ hashFiles('Package.swift', 'project.yml', 'Apps/**/*.swift', 'Sources/**/*.swift') }}
           restore-keys: |
-            native-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-${{ matrix.scheme }}-
+            native-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-sim-arm64-${{ matrix.scheme }}-
       - name: Generate app branding assets
         run: |
           python3 -m venv "$RUNNER_TEMP/branding-venv"
@@ -188,10 +188,13 @@ jobs:
           DESTINATION: ${{ matrix.destination }}
         run: |
           set -euo pipefail
-          xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Release -destination "$DESTINATION" -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Release -destination "$DESTINATION" -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build
           mkdir -p dist
           APP=$(find build/Build/Products -maxdepth 2 -name "$SCHEME.app" -print -quit)
           test -n "$APP"
+          ARCHS_BUILT="$(lipo -archs "$APP/$SCHEME")"
+          echo "$SCHEME simulator architectures: $ARCHS_BUILT"
+          test "$ARCHS_BUILT" = arm64
           test -s "$APP/BrowserController/index.html"
           ditto -c -k --keepParent "$APP" "dist/$SCHEME.zip"
       - uses: actions/upload-artifact@v4
