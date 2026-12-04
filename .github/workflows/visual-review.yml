@@ -122,9 +122,14 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -euo pipefail
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          fi
           git show "$BASE_SHA:Apps/Shared/PremiumCardView.swift" |
-            sed '/^struct PremiumCardBack:/,$d; s/struct PremiumCardView:/struct BaselinePremiumCardView:/' \
+            sed '/^struct PremiumCardBack:/,$d; s/struct PremiumCardView:/struct BaselinePremiumCardView:/; s/DEBUG && CARD_FACE_BASELINE && targetEnvironment(simulator)/false/' \
             > Apps/Shared/BaselinePremiumCardView.generated.swift
+          grep -q "^struct BaselinePremiumCardView:" Apps/Shared/BaselinePremiumCardView.generated.swift
           python3 - <<'PYTHON'
           from pathlib import Path
           project = Path("project.yml")
