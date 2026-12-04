@@ -230,6 +230,7 @@ jobs:
           DEVICE: ${{ matrix.device }}
           BASELINE_WEB_DIST: ${{ runner.temp }}/visual-baseline-web
           VISUAL_DERIVED_DATA: ${{ runner.temp }}/visual-build
+          VISUAL_TV_BASELINE: ${{ matrix.device == 'tv' && github.event_name == 'pull_request' }}
           VISUAL_SKIP_BUILD: '1'
         run: bash scripts/capture-visual-review.sh
       - uses: actions/upload-artifact@v4
