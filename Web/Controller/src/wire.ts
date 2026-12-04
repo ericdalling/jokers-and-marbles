@@ -17,6 +17,7 @@ export type Snapshot = {
     winner?: number;
     presentingMove: boolean;
     elapsedMoveMS?: number;
+    sampledAtMS?: number;
     marbles: Marble[];
     lastMove?: { revision?: number; card?: Card; segments?: MovementSegment[]; durationMS?: number; seat: number; steps: Step[]; before: Marble[]; routes: Position[][] };
   };

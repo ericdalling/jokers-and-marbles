@@ -24,6 +24,7 @@ test("native board and two browser layouts sample the same live movement", async
     .map(viewport => browser.newPage({ viewport, reducedMotion: "no-preference",
       recordVideo: { dir: dir!, size: { width: Math.round(viewport.width / 2), height: Math.round(viewport.height / 2) } } })));
   const latest: Reply[] = [];
+  let queueTVFrames: ((room: NonNullable<Reply["snapshot"]>["room"]) => void) | undefined;
   const deliveries: Map<number, { frameWallMS: number; observerWallMS: number; hostElapsedMS: number }>[] =
     pages.map(() => new Map());
   for (const [i, page] of pages.entries()) {
@@ -44,6 +45,7 @@ test("native board and two browser layouts sample the same live movement", async
       const room = (JSON.parse(response.payloadData) as Reply).snapshot?.room;
       const revision = room?.lastMove?.revision;
       if (!room?.presentingMove || revision === undefined || deliveries[i].has(revision)) return;
+      queueTVFrames?.(room);
       deliveries[i].set(revision, {
         frameWallMS: timestamp * 1000 + wallOffsetMS,
         observerWallMS: Date.now(),
@@ -104,17 +106,14 @@ test("native board and two browser layouts sample the same live movement", async
   // Keep the acquisition brackets and preserve the observed spacing in the encoded movie.
   const framesDir = await mkdtemp(join(tmpdir(), "movement-frames-"));
   const tvFrames: { file: string; begin: number; end: number }[] = [];
-  let stop = false;
-  let captureError: unknown;
-  async function recordFramebuffer() {
-    while (!stop) {
-      const file = "frame-" + tvFrames.length + ".jpg";
-      const begin = Date.now();
-      await run("xcrun", ["simctl", "io", device, "screenshot", "--type=jpeg", join(framesDir, file)], { timeout: 15000 });
-      tvFrames.push({ file, begin, end: Date.now() });
-    }
+  const framePairs = new Map<number, Promise<PromiseSettledResult<unknown>[]>>();
+  let frameIndex = 0;
+  async function captureTVFrame() {
+    const file = "frame-" + frameIndex++ + ".jpg";
+    const begin = Date.now();
+    await run("xcrun", ["simctl", "io", device, "screenshot", "--type=jpeg", join(framesDir, file)], { timeout: 15000 });
+    tvFrames.push({ file, begin, end: Date.now() });
   }
-  const framebuffer = isTV && recordFramebuffer().catch(error => { captureError = error; });
   async function playHumanTurn() {
     const activeClient = () => latest.findIndex(({ snapshot }) => snapshot && !snapshot.room.presentingMove &&
       snapshot.room.activeSeat === snapshot.personal.seat && snapshot.personal.legalPlays.length > 0);
@@ -151,12 +150,29 @@ test("native board and two browser layouts sample the same live movement", async
     // A stationary tvOS framebuffer can leave the simulator recorder waiting for
     // its first frame. Drive a real opening turn before requiring recorder readiness.
     // This warm-up is excluded; the measured move still starts only after readiness.
-    if (isTV) await playHumanTurn();
+    if (isTV) {
+      await playHumanTurn();
+      await captureTVFrame();
+      await captureTVFrame();
+      // A single slow CLI screenshot must not consume the entire move window.
+      // Request two real framebuffer captures from the first observed move
+      // broadcast, with staggered starts so they can show different positions.
+      queueTVFrames = room => {
+        const move = room.lastMove;
+        const revision = move?.revision;
+        if (revision === undefined || framePairs.has(revision) ||
+          !move?.segments?.some(step => step.route.length >= 4) ||
+          !latest.some(reply => reply.snapshot?.personal.seat === move.seat)) return;
+        framePairs.set(revision, Promise.allSettled([
+          captureTVFrame(),
+          new Promise<void>(resolve => setTimeout(resolve, 280)).then(captureTVFrame),
+        ]));
+      };
+    }
     await expect.poll(async () => {
       if (recorder && (recorder.exitCode !== null || recorder.signalCode !== null)) {
         throw new Error("Simulator recorder exited before capture: " + recorderLog);
       }
-      if (captureError) throw captureError;
       if (isTV) return tvFrames.length >= 2;
       return recorderLog.toLowerCase().includes("recording started") || await videoSize() > 0;
     }, { message: "Simulator recorder never signaled readiness or wrote video", timeout: 45000 }).toBe(true);
@@ -193,12 +209,9 @@ test("native board and two browser layouts sample the same live movement", async
       }
       if (isTV) {
         const first = host[0][0], last = host[host.length - 1][0];
-        // Finish the in-flight grab before judging coverage. Avoid issuing the
-        // supporting simulator screenshot until the timed framebuffer evidence is secured.
-        await expect.poll(() => {
-          if (captureError) throw captureError;
-          return tvFrames.at(-1)?.end ?? 0;
-        }, { message: "Finish framebuffer capture for the measured turn", timeout: 16_000 }).toBeGreaterThanOrEqual(last);
+        const pair = await framePairs.get(revision);
+        const rejected = pair?.find(frame => frame.status === "rejected");
+        if (rejected?.status === "rejected") throw rejected.reason;
         const duringMove = tvFrames.filter(frame => frame.begin <= last && frame.end >= first);
         tvCaptureAttempts.push({ revision, first, last, frames: duringMove.length });
         await writeFile(dir + "/tv-capture-attempts.json", JSON.stringify(tvCaptureAttempts, null, 2));
@@ -231,13 +244,13 @@ test("native board and two browser layouts sample the same live movement", async
       throw new Error("Simulator recorder exited during capture: " + recorderLog);
     }
   } finally {
-    stop = true;
+    queueTVFrames = undefined;
     recorder?.kill("SIGINT");
     await finished;
-    await framebuffer;
     if (isTV) {
+      await Promise.all(framePairs.values());
+      tvFrames.sort((a, b) => a.end - b.end);
       await writeFile(dir + "/host-frames.json", JSON.stringify(tvFrames));
-      if (captureError) throw captureError;
       if (tvFrames.length >= 2) {
         const list = tvFrames.flatMap((frame, i) => {
           const next = tvFrames[i + 1];

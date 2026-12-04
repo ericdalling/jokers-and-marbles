@@ -1,4 +1,4 @@
-import { acceptSnapshot } from "./movement";
+import { acceptSnapshot, createMovementClock } from "./movement";
 import { JoinRoom, Lobby } from "./Lobby";
 import GameBoard from "./GameBoard";
 import { CardFace, cardName } from "./PlayingCard";
@@ -54,6 +54,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
       const url = new URL("/game", location.origin);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const connection = new WebSocket(url);
+      const movementClock = createMovementClock();
       socket.current = connection;
       connection.onopen = () => {
         if (stopped) return;
@@ -61,7 +62,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
         else setOnline(true);
       };
       connection.onmessage = (event) => {
-        if (stopped) return;
+        if (stopped || socket.current !== connection) return;
+        const arrivalMS = performance.now();
         try {
           const reply = decodeReply(event.data);
           if (reply.requestID?.toLowerCase() === pendingID.current && pendingID.current) {
@@ -76,7 +78,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           if (Array.isArray(reply.connectedPlayers)) setConnected(reply.connectedPlayers);
           if (reply.snapshot) {
             retries = 0;
-            const next = { ...reply.snapshot, receivedAt: performance.now() };
+            const receivedAt = movementClock(reply.snapshot.room.sampledAtMS, arrivalMS);
+            const next = { ...reply.snapshot, receivedAt };
             setSnapshot(current => acceptSnapshot(current, next));
             setOnline(true);
           }

@@ -15,3 +15,19 @@ export function sampleMovement(segments: MovementSegment[], marble: number, elap
   const index = Math.min(segment.route.length - 2, Math.floor(distance));
   return { segment, index, fraction: distance - index };
 }
+
+// Learn the normal host-to-client offset from the fastest recent snapshots.
+// Mapping into the client's monotonic clock avoids comparing two device clocks
+// directly and lets a delayed move snapshot catch up rather than start at zero.
+export function createMovementClock() {
+  const offsets: number[] = [];
+  return (sampledAtMS: number | undefined, arrivalMS: number) => {
+    if (sampledAtMS === undefined || !Number.isFinite(sampledAtMS)) return arrivalMS;
+    const offset = arrivalMS - sampledAtMS;
+    // Large changes invalidate recent samples (e.g. a host clock adjustment).
+    if (offsets.length && Math.abs(offset - Math.min(...offsets)) > 5000) offsets.length = 0;
+    offsets.push(offset);
+    if (offsets.length > 32) offsets.shift();
+    return Math.min(arrivalMS, sampledAtMS + Math.min(...offsets));
+  };
+}

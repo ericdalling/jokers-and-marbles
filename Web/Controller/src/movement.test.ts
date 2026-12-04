@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { acceptSnapshot, sampleMovement } from "./movement";
+import { acceptSnapshot, createMovementClock, sampleMovement } from "./movement";
 import type { MovementSegment, Snapshot } from "./wire";
 
 const track = (n: number) => ({ track: { _0: n } });
@@ -24,4 +24,15 @@ it("retains the current playhead on duplicate and older snapshots and catches up
   expect(acceptSnapshot(current, snapshot(9))).toBe(current);
   const reconnect = snapshot(15);
   expect(acceptSnapshot(current, reconnect)).toBe(reconnect);
+});
+
+it("anchors a late move to the host timeline without sharing a device clock", () => {
+  const clock = createMovementClock();
+  const epoch = 1_793_000_000_000;
+  expect(clock(epoch, 200)).toBe(200);
+  expect(clock(epoch + 100, 310)).toBe(300);
+  expect(clock(epoch + 200, 533)).toBe(400);
+  expect(clock(epoch + 500, 690)).toBe(690);
+  expect(clock(undefined, 700)).toBe(700);
+  expect(clock(epoch + 10600, 800)).toBe(800); // host clock adjustment
 });

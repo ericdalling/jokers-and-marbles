@@ -61,11 +61,12 @@ public struct PublicSession: Codable, Sendable {
     public let lastMove: PublicMove?
     public let presentingMove: Bool
     public var elapsedMoveMS: Int = 0
+    public var sampledAtMS: Double? = nil
     // Local monotonic anchor is initialized on construction or decoding, including after reconnect.
     public let receivedAt = ContinuousClock.now
     enum CodingKeys: String, CodingKey {
         case ruleset, capacity, individual, members, invitations, seats, activeSeat, marbles
-        case drawCount, discard, winner, revision, lastMove, presentingMove, elapsedMoveMS
+        case drawCount, discard, winner, revision, lastMove, presentingMove, elapsedMoveMS, sampledAtMS
     }
 }
 
@@ -208,11 +209,12 @@ public struct HostSession: Sendable {
     }
 
     public func publicState() -> PublicSession {
+        let sampledAtMS = Date().timeIntervalSince1970 * 1000
         let elapsed = moveStart.duration(to: .now).components
         let ms = Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)
         return PublicSession(ruleset: ruleset, capacity: capacity, individual: individual, members: members, invitations: invitations,
                       seats: seats, activeSeat: game?.activeSeat, marbles: game?.marbles ?? [],
-                      drawCount: game?.drawCount, discard: game?.topDiscard, winner: game?.winner, revision: revision, lastMove: lastMove, presentingMove: presentingMove, elapsedMoveMS: ms)
+                      drawCount: game?.drawCount, discard: game?.topDiscard, winner: game?.winner, revision: revision, lastMove: lastMove, presentingMove: presentingMove, elapsedMoveMS: ms, sampledAtMS: sampledAtMS)
     }
 
     // Caller must bind id to an authenticated connection, never trust a client-supplied identity.
