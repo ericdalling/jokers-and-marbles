@@ -181,28 +181,13 @@ struct ModularBoardView: View {
             animatedRevision = move.revision
             let clock = ContinuousClock()
             let start = receivedAt
-            #if DEBUG && targetEnvironment(simulator)
-            let recording = CommandLine.arguments.contains("--movement-review")
-            var samples = [[Double]]()
-            #endif
             while !Task.isCancelled {
                 let elapsed = start.duration(to: clock.now).components
                 let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
                 progress = min(1, CGFloat((offset + seconds) / move.animationDuration))
-                #if DEBUG && targetEnvironment(simulator)
-                if recording {
-                    samples.append([Date().timeIntervalSince1970 * 1000, Double(progress) * Double(move.durationMS)])
-                    if progress == 1 || Task.isCancelled { break }
-                }
-                #endif
                 if progress == 1 { break }
                 try? await Task.sleep(for: .milliseconds(16))
             }
-            #if DEBUG && targetEnvironment(simulator)
-            if recording, let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
-                try? JSONEncoder().encode(samples).write(to: directory.appendingPathComponent("move-\(move.revision).json"), options: .atomic)
-            }
-            #endif
         }
         }
     }

@@ -20,7 +20,7 @@ struct BrowserGameSimulatorFixture: View {
         }
         .task {
             let arguments = CommandLine.arguments
-            host.browserSimulatorSeats = sixSeatTransportOnly ? 6 : (arguments.contains("--movement-review") ? 2 : 1)
+            host.browserSimulatorSeats = sixSeatTransportOnly ? 6 : 1
             host.open()
             if arguments.contains("--voorhees") { host.configureRuleset(.voorhees) }
             await host.serveBrowsers(address: "127.0.0.1")

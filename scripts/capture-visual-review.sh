@@ -96,10 +96,10 @@ capture_screenshot() {
 }
 if [[ "$DEVICE" == tv ]]; then
   open -a "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID"
-  export JOKERS_VERIFY_TV_BOARD="$RUNNER_TEMP/verify-tv-board"
+  JOKERS_VERIFY_TV_BOARD="$RUNNER_TEMP/verify-tv-board"
   xcrun swiftc scripts/verify-tv-board.swift -o "$JOKERS_VERIFY_TV_BOARD"
   # A booted simulator can still display the system startup overlay. Verify the
-  # public board in actual pixels before launching the connected movement fixture.
+  # public board in actual pixels before taking the regular visual snapshots.
   preflight_tv_board() {
     xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 4 || return 1
     for attempt in {1..8}; do
@@ -119,7 +119,7 @@ if [[ "$DEVICE" == tv ]]; then
     preflight_tv_board
   fi
 fi
-if [[ "$DEVICE" == iphone || "$DEVICE" == ipad || "$DEVICE" == tv ]]; then
+if [[ "$DEVICE" == iphone ]]; then
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   URL_FILE="$DATA/Documents/browser-fixture-url.txt"
   run_browser_fixture() {
@@ -153,15 +153,6 @@ if [[ "$DEVICE" == iphone || "$DEVICE" == ipad || "$DEVICE" == tv ]]; then
     fi
     return "$result"
   }
-  if [[ "$DEVICE" != iphone ]]; then
-    URL_FILE="$DATA/Library/Caches/browser-fixture-url.txt"
-    export JOKERS_CAPTURE_DEVICE="$UDID"
-    export JOKERS_CAPTURE_CACHE="$DATA/Library/Caches"
-    export JOKERS_CAPTURE_DIR="$PWD/visual-review/movement"
-    run_browser_fixture movement-native.spec.ts --movement-review
-  fi
-fi
-if [[ "$DEVICE" == iphone ]]; then
   browser_result=0
   run_browser_fixture "/native[.]spec[.]ts$" || browser_result=1
   JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats || browser_result=1

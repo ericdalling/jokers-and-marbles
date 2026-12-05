@@ -233,9 +233,8 @@ final class HostCoordinator: ObservableObject {
         guard let ticket = browser?.ticket else { return }
         browserURL = URL(string: "http://\(address):\(BrowserGameServer.port)/?room=\(roomCode)#ticket=\(ticket.uuidString)")
         #if DEBUG && targetEnvironment(simulator)
-        let fixtureDirectory: FileManager.SearchPathDirectory = CommandLine.arguments.contains("--movement-review") ? .cachesDirectory : .documentDirectory
         if browserSimulatorSeats != nil, let url = browserURL,
-           let directory = FileManager.default.urls(for: fixtureDirectory, in: .userDomainMask).first {
+           let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             try? url.absoluteString.write(to: directory.appendingPathComponent("browser-fixture-url.txt"),
                                           atomically: true, encoding: .utf8)
         }
