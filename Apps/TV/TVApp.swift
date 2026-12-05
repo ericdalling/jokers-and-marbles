@@ -8,7 +8,8 @@ struct TVApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator)
-            if VisualReviewFixture.requested {
+            if CommandLine.arguments.contains("--browser-integration") { BrowserGameSimulatorFixture() }
+            else if VisualReviewFixture.requested {
                 if let fixture = try? VisualReviewFixture.make() { VisualHostReview(fixture: fixture) }
                 else { Text("Visual fixture failed") }
             } else if CommandLine.arguments.contains("--host-lobby") { HostModeView {} }

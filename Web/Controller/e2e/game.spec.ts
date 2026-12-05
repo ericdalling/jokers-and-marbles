@@ -40,7 +40,7 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
       room: { ruleset: "classic", revision, individual: true, members: members.slice(0, seatCount), invitations: [],
         seats: members.slice(0, seatCount).map(member => member.id), activeSeat, presentingMove: false,
         marbles: [...(activeSeat === 0 ? before : after), ...parked.filter(piece => piece.seat < seatCount)],
-        lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [] } },
+        lastMove: activeSeat === 0 ? undefined : { seat: 0, steps: move.steps, before, routes: [[before[0].position, after[0].position]], segments: before.map((piece, marble) => ({ marble, displacement: marble === 1, route: [piece.position, after[marble].position], startMS: 120 + marble * 95, durationMS: marble === 1 ? 180 : 95 })) } },
       player: members[seat].id,
       personal: { seat, hand: [hands[seat], ...fillerCards], legalPlays: activeSeat === seat && seat === 0 ? [move] : [] },
     };
@@ -58,11 +58,11 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
           sockets.set(seat, payload => socket.send(payload));
           socket.send(JSON.stringify({ version: 1, requestID: request.id, token: `token-${seat}`, snapshot: snapshot(seat) }));
         } else if ("preview" in action) {
-          expect(action.preview).toEqual({ revision: 7, index: 0 });
+          expect(action.preview).toEqual({ revision, index: 0 });
           socket.send(JSON.stringify({ version: 1, requestID: request.id,
             routes: [[{ track: { _0: 7 } }, { track: { _0: 8 } }]] }));
         } else if ("play" in action) {
-          expect(action.play).toEqual({ revision: 7, move });
+          expect(action.play).toEqual({ revision, move });
           revision += 1;
           activeSeat = 1;
           for (const [recipient, send] of sockets) {
@@ -97,6 +97,7 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
     await expect(a.locator(".board-mesh")).toHaveAttribute("data-visible", "true", { timeout: 15_000 });
   }
   for (const count of [4, 5, 6]) {
+    revision++;
     seatCount = count;
     sockets.get(0)?.(JSON.stringify({ version: 1, snapshot: snapshot(0) }));
     await expect(a.locator(".board-piece")).toHaveCount(count);
@@ -131,6 +132,7 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
     }
   }
   await a.setViewportSize({ width: 390, height: 844 });
+  revision++;
   const longNames = snapshot(0);
   longNames.room.members = longNames.room.members.map(member => ({
     ...member, name: member.name + " With A Very Long Player Name",
@@ -142,7 +144,10 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   if (process.env.JOKERS_SCREENSHOTS) {
     await a.screenshot({ path: `${process.env.JOKERS_SCREENSHOTS}/long-names-active.png` });
   }
+  revision++;
   sockets.get(0)?.(JSON.stringify({ version: 1, snapshot: snapshot(0) }));
+  await card.click();
+  await a.getByRole("button", { name: "Preview legal destination" }).click();
   await a.getByRole("button", { name: "Play selected move" }).click();
   await expect(b.getByText("Your turn")).toBeVisible();
   await expect(b.getByText("Marble captured")).toBeVisible();

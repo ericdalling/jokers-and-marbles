@@ -33,19 +33,29 @@ async function send(page: Page, action: Action) {
   const reply = await page.evaluate(async command => {
     const id = crypto.randomUUID();
     const socket = window.fixtureSocket;
+    if (socket.readyState !== WebSocket.OPEN) throw new Error("Host socket is not open");
     return new Promise<Reply>((resolve, reject) => {
+      const cleanup = () => {
+        socket.removeEventListener("message", onMessage);
+        socket.removeEventListener("close", onClose);
+        clearTimeout(timeout);
+      };
+      const onClose = (event: CloseEvent) => {
+        cleanup();
+        reject(new Error("Host closed the socket (" + event.code + ")"));
+      };
       const onMessage = (event: MessageEvent) => {
         const result: Reply = JSON.parse(event.data);
         if (result.requestID?.toLowerCase() !== id) return;
-        socket.removeEventListener("message", onMessage);
-        clearTimeout(timeout);
+        cleanup();
         resolve(result);
       };
       const timeout = setTimeout(() => {
-        socket.removeEventListener("message", onMessage);
-        reject(new Error("Host command timed out"));
+        cleanup();
+        reject(new Error("Host command timed out: " + Object.keys(command)[0]));
       }, 5000);
       socket.addEventListener("message", onMessage);
+      socket.addEventListener("close", onClose);
       socket.send(JSON.stringify({ version: 1, id, action: command }));
     });
   }, action);
@@ -61,11 +71,16 @@ function score(move: Move, snapshot: Snapshot) {
   }, 0);
 }
 
+// The six headless clients exchange commands only. Keep the trace without six simultaneous screencasts.
+test.use({ trace: { mode: "retain-on-failure", screenshots: false } });
+
 test("six browser contexts play an authoritative game to victory", async ({ browser }) => {
   const link = process.env.JOKERS_NATIVE_FIXTURE;
   const rules = process.env.JOKERS_FIXTURE_RULES;
   test.skip(!link || !rules, "Requires a six-seat native simulator fixture");
-  test.setTimeout(180_000);
+  // The six-seat Voorhees trace reached turn 230 with commands still succeeding at three minutes.
+  // Bound the whole match separately from its five-second command and snapshot deadlines.
+  test.setTimeout(360_000);
 
   const url = new URL(link!);
   const code = url.searchParams.get("room")!;
@@ -94,6 +109,7 @@ test("six browser contexts play an authoritative game to victory", async ({ brow
 
     let state = resumed.snapshot!;
     for (let turn = 0; turn < 3000 && state.room.winner === undefined; turn++) {
+      if (turn % 50 === 0) console.log(rules, "turn", turn, "revision", state.room.revision);
       const actingSeat = state.room.activeSeat!;
       const version = state.room.revision;
       const active = pages[actingSeat];

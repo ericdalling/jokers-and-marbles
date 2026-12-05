@@ -215,15 +215,20 @@ jobs:
           name: visual-web-base-${{ github.event.pull_request.base.sha }}
           path: ${{ runner.temp }}/visual-baseline-web
       - uses: actions/setup-node@v4
-        if: matrix.device == 'iphone'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: Web/Controller/package-lock.json
       - name: Install browser test dependencies
-        if: matrix.device == 'iphone'
         run: npm ci
         working-directory: Web/Controller
+      - name: Make framebuffer movie encoder available
+        if: matrix.device == 'tv'
+        run: command -v ffmpeg || brew install ffmpeg
+      - name: Install browser video recorder for movement comparison
+        if: matrix.device != 'iphone'
+        working-directory: Web/Controller
+        run: npx --no-install playwright install ffmpeg
       - name: Install pinned XcodeGen binary
         if: matrix.device == 'ipad'
         run: scripts/install-xcodegen.sh

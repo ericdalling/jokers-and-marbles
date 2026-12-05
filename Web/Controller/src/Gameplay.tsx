@@ -1,3 +1,4 @@
+import { acceptSnapshot, createMovementClock } from "./movement";
 import { JoinRoom, Lobby } from "./Lobby";
 import GameBoard from "./GameBoard";
 import { CardFace, cardName } from "./PlayingCard";
@@ -21,7 +22,7 @@ const moveName = (move: Move) => move.steps.map(stepName).join(", then ") || "Di
 
 export default function Gameplay({ code, ticket }: { code: string; ticket: string }) {
   const [roomCode, setRoomCode] = useState(() => code || localStorage.getItem(roomKey) || "");
-  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [snapshot, setSnapshot] = useState<Snapshot & { receivedAt: number }>();
   const [connected, setConnected] = useState<string[]>();
   const [online, setOnline] = useState(false);
   const [pending, setPending] = useState(false);
@@ -53,6 +54,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
       const url = new URL("/game", location.origin);
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       const connection = new WebSocket(url);
+      const movementClock = createMovementClock();
       socket.current = connection;
       connection.onopen = () => {
         if (stopped) return;
@@ -60,7 +62,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
         else setOnline(true);
       };
       connection.onmessage = (event) => {
-        if (stopped) return;
+        if (stopped || socket.current !== connection) return;
+        const arrivalMS = performance.now();
         try {
           const reply = decodeReply(event.data);
           if (reply.requestID?.toLowerCase() === pendingID.current && pendingID.current) {
@@ -75,7 +78,9 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
           if (Array.isArray(reply.connectedPlayers)) setConnected(reply.connectedPlayers);
           if (reply.snapshot) {
             retries = 0;
-            setSnapshot(reply.snapshot);
+            const receivedAt = movementClock(reply.snapshot.room.sampledAtMS, arrivalMS);
+            const next = { ...reply.snapshot, receivedAt };
+            setSnapshot(current => acceptSnapshot(current, next));
             setOnline(true);
           }
           if (reply.error) {
@@ -130,13 +135,8 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
   const revision = snapshot?.room.revision ?? 0;
   const plays = snapshot?.personal.legalPlays ?? [];
   const lastMove = snapshot?.room.lastMove;
-  const moved = new Set(lastMove?.steps.map(step => step.marble));
-  const bumped = lastMove?.before.flatMap((previous, index) => {
-    const current = snapshot?.room.marbles[index];
-    return current && "track" in previous.position && !moved.has(index) &&
-      JSON.stringify(previous.position) !== JSON.stringify(current.position)
-      ? [`Marble ${index + 1} was sent to ${holeName(current.position)}.`] : [];
-  }) ?? [];
+  const bumped = lastMove?.segments?.filter(segment => segment.displacement).map(segment =>
+    `Marble ${segment.marble + 1} was sent to ${holeName(segment.route[segment.route.length - 1])}.`) ?? [];
   const cardPlays = card === undefined ? plays : plays.filter(move => move.cardIndex === card);
   const marbles = [...new Set(cardPlays.flatMap(move => move.steps.map(step => step.marble)))];
   const availableCards = new Set(plays.filter(move => marble === undefined || move.steps.some(step => step.marble === marble))
@@ -187,29 +187,30 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
             <Lobby snapshot={snapshot} connected={connected} send={send} />
           ) : (
             <div className="game-layout">
-              <div className="turn-panel"><p>{snapshot.room.winner !== undefined ? snapshot.room.individual ?
+              <div className="turn-panel"><p>{snapshot.room.presentingMove ? "Marbles moving on the host board" :
+                snapshot.room.winner !== undefined ? snapshot.room.individual ?
                 `Winner: ${snapshot.room.members.find(
                   member => member.id === snapshot.room.seats[snapshot.room.winner!]
                 )?.name ?? `player ${snapshot.room.winner + 1}`}` :
                 `Winning team: ${snapshot.room.winner + 1}` :
-                snapshot.room.presentingMove ? "Marbles moving on the host board" :
                 snapshot.room.activeSeat === snapshot.personal.seat ? "Your turn" :
                 `${snapshot.room.members.find(member => member.id === snapshot.room.seats[snapshot.room.activeSeat!])?.name ?? "Another player"}’s turn`
               }</p>
-              {lastMove && <p className="last-play">Last play: {lastMove.steps.length ? "Marble moved" : "Discard and pass"}</p>}
+              {lastMove && <p className="last-play">Last play: {lastMove.card && cardName(lastMove.card)} {lastMove.steps.length ? "Marble moved" : "Discard and pass"}</p>}
               {bumped.length > 0 && <p aria-live="polite" className="capture-feedback" aria-label={bumped.join(" ")}>Marble captured</p>}
                 <button className="board-zoom" type="button" aria-pressed={zoom}
                   onClick={() => setZoom(value => !value)}>{zoom ? "Fit board" : "Zoom board"}</button>
               </div>
               {snapshot.room.seats.length >= 3 && snapshot.room.seats.length <= 6 && (
-                <GameBoard snapshot={snapshot} selectable={marbles} selected={marble} choices={showChoices ? choices : []}
+                <GameBoard snapshot={snapshot} receivedAt={snapshot.receivedAt} selectable={marbles} selected={marble} choices={showChoices ? choices : []}
                   preview={preview} previewRoutes={previewRoutes} onMarble={selectMarble} onPreview={choosePreview} locked={locked} zoom={zoom} />
               )}
               <section className="hand-panel">
                 <h3>Your hand</h3>
+                {lastMove && snapshot.room.presentingMove && snapshot.room.winner === undefined && <span className="draw-back" aria-label="Face-down replacement draw">▧</span>}
                 <div className="card-hand">
                   {snapshot.personal.hand.map((playingCard, index) => (
-                    <button key={index} className="playing-card" aria-pressed={card === index} aria-label={cardName(playingCard)}
+                    <button key={index} className="playing-card" data-replacement={lastMove?.seat === snapshot.personal.seat && snapshot.room.winner === undefined && index === snapshot.personal.hand.length - 1 || undefined} aria-pressed={card === index} aria-label={cardName(playingCard)}
                       disabled={!availableCards.has(index)}
                       onClick={() => { setCard(card === index ? undefined : index); setPreview(undefined); }}>
                       <CardFace card={playingCard} />

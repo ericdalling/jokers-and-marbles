@@ -52,6 +52,26 @@ xcrun simctl install "$UDID" "$APP"
 if [[ "$DEVICE" == tv ]]; then
   open -a "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID"
 fi
+# Only an already-stopped application is a benign cleanup condition.
+# During a capture, an unexpected exit is still a failed verification.
+terminate_app() {
+  local output status
+  if output=$(xcrun simctl terminate "$UDID" "$BUNDLE" 2>&1); then
+    return 0
+  else
+    status=$?
+  fi
+  printf '%s\n' "$output" >&2
+  if [[ "$status" -eq 3 && "$output" == *"NSPOSIXErrorDomain, code=3"* && "$output" == *"found nothing to terminate"* ]]; then
+    echo "Application already stopped; collecting exit diagnostics" >&2
+    xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate "process == 'ReportCrash' OR eventMessage CONTAINS[c] '$BUNDLE'" >> "visual-review/$DEVICE-app-exits.log" 2>&1 || true
+    if [[ "${1:-}" == cleanup ]]; then
+      return 0
+    fi
+    echo "Application exited before expected termination" >&2
+  fi
+  return "$status"
+}
 capture_screenshot() {
   local output="$1"
   local attempt attempts=3
@@ -74,7 +94,32 @@ capture_screenshot() {
   xcrun simctl list devices booted >&2
   return 1
 }
-if [[ "$DEVICE" == iphone ]]; then
+if [[ "$DEVICE" == tv ]]; then
+  open -a "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$UDID"
+  export JOKERS_VERIFY_TV_BOARD="$RUNNER_TEMP/verify-tv-board"
+  xcrun swiftc scripts/verify-tv-board.swift -o "$JOKERS_VERIFY_TV_BOARD"
+  # A booted simulator can still display the system startup overlay. Verify the
+  # public board in actual pixels before launching the connected movement fixture.
+  preflight_tv_board() {
+    xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 4 || return 1
+    for attempt in {1..8}; do
+      if xcrun simctl io "$UDID" screenshot visual-review/tv-preflight.png &&
+         "$JOKERS_VERIFY_TV_BOARD" visual-review/tv-preflight.png; then
+        terminate_app || return $?
+        return 0
+      fi
+      sleep 3
+    done
+    return 1
+  }
+  if ! preflight_tv_board; then
+    xcrun simctl shutdown "$UDID"
+    xcrun simctl boot "$UDID"
+    xcrun simctl bootstatus "$UDID" -b
+    preflight_tv_board
+  fi
+fi
+if [[ "$DEVICE" == iphone || "$DEVICE" == ipad || "$DEVICE" == tv ]]; then
   DATA=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   URL_FILE="$DATA/Documents/browser-fixture-url.txt"
   run_browser_fixture() {
@@ -101,9 +146,22 @@ if [[ "$DEVICE" == iphone ]]; then
       echo "Browser simulator fixture did not publish a join URL" >&2
       result=1
     fi
-    xcrun simctl terminate "$UDID" "$BUNDLE" || result=1
+    if [[ "$result" -ne 0 ]]; then
+      terminate_app cleanup || result=1
+    else
+      terminate_app || result=1
+    fi
     return "$result"
   }
+  if [[ "$DEVICE" != iphone ]]; then
+    URL_FILE="$DATA/Library/Caches/browser-fixture-url.txt"
+    export JOKERS_CAPTURE_DEVICE="$UDID"
+    export JOKERS_CAPTURE_CACHE="$DATA/Library/Caches"
+    export JOKERS_CAPTURE_DIR="$PWD/visual-review/movement"
+    run_browser_fixture movement-native.spec.ts --movement-review
+  fi
+fi
+if [[ "$DEVICE" == iphone ]]; then
   browser_result=0
   run_browser_fixture "/native[.]spec[.]ts$" || browser_result=1
   JOKERS_FIXTURE_RULES=classic run_browser_fixture six-native.spec.ts --six-browser-seats || browser_result=1
@@ -125,15 +183,22 @@ if [[ "$DEVICE" == iphone ]]; then
     exit 1
   fi
   capture_screenshot "visual-review/iphone-embedded-host-lobby.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
 fi
 for N in 4 5 6; do
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players "$N"
   sleep 8
   capture_screenshot "visual-review/$DEVICE-gameplay-$N.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
 done
 if [[ "$DEVICE" == ipad ]]; then
+  # Isolate XCTest from preceding fixtures without rebuilding native products.
+  echo "Resetting iPad application and simulator state before host visual tests"
+  xcrun simctl uninstall "$UDID" "$BUNDLE"
+  xcrun simctl shutdown "$UDID"
+  xcrun simctl boot "$UDID"
+  xcrun simctl bootstatus "$UDID" -b
+  xcrun simctl install "$UDID" "$APP"
   if [[ -n "$VISUAL_BASELINE_WEB_DIST" ]]; then
     TEST_BUNDLE=$(find "$VISUAL_DERIVED_DATA/Build/Products" -name 'JokersControllerVisualTests.xctest' -type d | head -1)
     test -n "$TEST_BUNDLE"
@@ -151,24 +216,24 @@ if [[ "$DEVICE" == tv ]]; then
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review
   sleep 8
   capture_screenshot "visual-review/tv-card-face.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
   if [[ "${VISUAL_TV_BASELINE:-false}" == true || -f Apps/Shared/BaselinePremiumCardView.generated.swift ]]; then
     xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --card-face-review --baseline-card-face
     sleep 8
     capture_screenshot "visual-review/tv-card-face-before.png"
-    xcrun simctl terminate "$UDID" "$BUNDLE"
+    terminate_app
   fi
   xcrun simctl launch "$UDID" "$BUNDLE" --visual-review --players 6 --long-names
   sleep 8
   capture_screenshot "visual-review/tv-gameplay-long-names.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
   xcrun simctl launch "$UDID" "$BUNDLE" --host-lobby
   sleep 8
   capture_screenshot "visual-review/tv-lobby.png"
-  xcrun simctl terminate "$UDID" "$BUNDLE"
+  terminate_app
 fi
 xcrun simctl launch "$UDID" "$BUNDLE"
 sleep 8
 capture_screenshot "visual-review/$DEVICE-landing.png"
-xcrun simctl terminate "$UDID" "$BUNDLE"
+terminate_app
 printf '%s\n' "$GITHUB_SHA" > visual-review/commit.txt

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { boardLayout, home, movementFrames, outline, start, track } from "./boardGeometry";
+import { sampleMovement } from "./movement";
+import { useEffect, useLayoutEffect, useId, useRef, useState } from "react";
+import { boardLayout, home, outline, start, track } from "./boardGeometry";
 import type { Move, Position, Snapshot } from "./wire";
 
 const marbleColors = ["#d83243", "#327edc", "#259351", "#dbac22", "#9756c9", "#ef7c29"];
@@ -7,6 +8,7 @@ export type Choice = { index: number; move: Move };
 
 type Props = {
   snapshot: Snapshot;
+  receivedAt: number;
   selectable: number[];
   selected?: number;
   choices: Choice[];
@@ -18,14 +20,13 @@ type Props = {
   zoom: boolean;
 };
 
-export default function GameBoard({ snapshot, selectable, selected, choices, preview, previewRoutes, onMarble, onPreview, locked, zoom }: Props) {
+export default function GameBoard({ snapshot, receivedAt, selectable, selected, choices, preview, previewRoutes, onMarble, onPreview, locked, zoom }: Props) {
   const { room, personal } = snapshot;
   const prefix = useId();
   const region = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [meshVisible, setMeshVisible] = useState(false);
-  const [animated, setAnimated] = useState<number>();
-  const [seen, setSeen] = useState(room.lastMove?.revision);
+  const board = useRef<SVGSVGElement>(null);
   const layout = boardLayout(room.seats.length, personal.seat);
   const fit = zoom ? 1 : 1.10;
   const halfWidth = layout.halfWidth * fit;
@@ -94,14 +95,56 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
   const marker = choices.find(choice => choice.index === preview);
   const last = room.lastMove;
 
-  useEffect(() => {
-    if (last?.revision === undefined || last.revision === seen) return;
-    setSeen(last.revision);
-    if (!room.presentingMove || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    setAnimated(last.revision);
-  }, [last?.revision, room.presentingMove, seen]);
+  useLayoutEffect(() => {
+    const svg = board.current;
+    if (!svg || !room.presentingMove || !last?.durationMS || !last.segments) return;
+    const start = receivedAt - (room.elapsedMoveMS ?? 0);
+    const duration = last.durationMS;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const segments = last.segments;
+    const routes = new Map(segments.map(segment => [segment, segment.route.map(position =>
+      layout.marblePosition(room.marbles[segment.marble], position))]));
+    const targets = [...new Set(segments.map(segment => segment.marble))].map(index => {
+      const group = svg.querySelector<SVGGElement>(`[data-marble="${index}"]`)!;
+      return { index, sphere: group.querySelector<SVGCircleElement>(".marble-sphere")!,
+        origin: group.querySelector<SVGCircleElement>(".move-origin")!,
+        end: group.querySelector<SVGCircleElement>(".capture-ring")!,
+        trail: group.querySelector<SVGPolylineElement>(".move-route")! };
+    });
+    function place(node: SVGCircleElement, x: number, y: number) {
+      node.setAttribute("cx", String(x));
+      node.setAttribute("cy", String(y));
+    }
+    function paint(ms: number) {
+      for (const target of targets) {
+        const sample = sampleMovement(segments, target.index, ms);
+        if (!sample) continue;
+        const path = routes.get(sample.segment)!;
+        const a = path[sample.index], b = path[sample.index + 1];
+        const x = a.x + (b.x - a.x) * sample.fraction;
+        const y = a.y + (b.y - a.y) * sample.fraction;
+        place(target.sphere, x, y);
+        place(target.origin, path[0].x, path[0].y);
+        place(target.end, path[path.length - 1].x, path[path.length - 1].y);
+        target.trail.setAttribute("points", [...path.slice(0, sample.index + 1), { x, y }]
+          .map(point => `${point.x},${point.y}`).join(" "));
+      }
+    }
+    let handle = 0;
+    function tick() {
+      const ms = motion.matches ? duration : Math.min(duration, performance.now() - start);
+      paint(ms);
+      svg!.dataset.moveMs = String(Math.round(ms));
+      if (ms < duration) handle = requestAnimationFrame(tick);
+    }
+    tick();
+    return () => {
+      cancelAnimationFrame(handle);
+      paint(duration);
+      delete svg.dataset.moveMs;
+    };
+  }, [last?.revision, room.presentingMove]);
 
-  const showingMove = room.presentingMove && animated === last?.revision;
   const destinations = new Map<string, { x: number; y: number; index: number }>();
   for (const choice of choices) {
     const step = choice.move.steps[0];
@@ -119,7 +162,7 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
         {seatRail(0)}
         <div className="board-viewport">
           <canvas ref={canvas} className="board-mesh" aria-hidden="true" data-visible={meshVisible} />
-          <svg data-testid="interactive-board" className="game-board" viewBox={`${-halfWidth} ${-halfHeight} ${halfWidth * 2} ${halfHeight * 2}`}>
+          <svg ref={board} data-move-revision={last?.revision} data-testid="interactive-board" className="game-board" viewBox={`${-halfWidth} ${-halfHeight} ${halfWidth * 2} ${halfHeight * 2}`}>
             <title>Marble board</title>
             <defs>
               <pattern id={`${prefix}-maple`} width="620" height="270" patternUnits="userSpaceOnUse">
@@ -157,14 +200,11 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
               const current = layout.marblePosition(marble);
               const color = room.members.find(member => member.id === room.seats[marble.seat])?.color ?? 0;
               const canSelect = !locked && selectable.includes(index);
-              const original = last?.before[index];
-              const points = showingMove && last && original
-                ? movementFrames(layout, original, index, last.steps, last.routes) : undefined;
-              const captured = showingMove && !points && last?.before[index] &&
-                JSON.stringify(last.before[index].position) !== JSON.stringify(marble.position);
+              const sample = sampleMovement(last?.segments ?? [], index, Infinity);
+              const points = sample?.segment.route.map(position => layout.marblePosition(marble, position));
               const label = `Marble ${index + 1} · ${"start" in marble.position ? "start" : "home" in marble.position ? "safe base" : `track hole ${marble.position.track._0 + 1}`}`;
               return (
-                <g key={index} className={canSelect ? "marble-target" : undefined} role={canSelect ? "button" : undefined}
+                <g key={index} data-marble={index} className={canSelect ? "marble-target" : undefined} role={canSelect ? "button" : undefined}
                   aria-label={canSelect ? label : undefined} aria-pressed={canSelect ? selected === index : undefined}
                   tabIndex={canSelect ? 0 : undefined}
                   onClick={canSelect ? () => onMarble(index) : undefined}
@@ -173,14 +213,12 @@ export default function GameBoard({ snapshot, selectable, selected, choices, pre
                   } : undefined}>
                   <circle cx={current.x} cy={current.y} r="26" fill="transparent" />
                   {canSelect && <circle className={selected === index ? "selected-ring" : "marble-ring"} cx={current.x} cy={current.y} r="24" />}
-                  {captured && <circle className="capture-ring" cx={current.x} cy={current.y} r="27" />}
-                  {points && points.length > 1 ? (
-                    <circle key={last?.revision} r="20" fill={`url(#${prefix}-marble-${color})`}>
-                      <animateTransform attributeName="transform" type="translate"
-                        dur={`${Math.max(0.24, (points.length - 1) * 0.065)}s`}
-                        fill="freeze" values={points.map(point => `${point.x} ${point.y}`).join(";")} />
-                    </circle>
-                  ) : <circle cx={current.x} cy={current.y} r="20" fill={`url(#${prefix}-marble-${color})`} stroke="#21130b" strokeWidth="2" />}
+                  {points && <>
+                    <polyline className="move-route" points={points.map(p => `${p.x},${p.y}`).join(" ")} />
+                    <circle className="marble-ring move-origin" cx={points[0].x} cy={points[0].y} r="24" />
+                    <circle className="capture-ring" cx={points[points.length - 1].x} cy={points[points.length - 1].y} r="24" />
+                  </>}
+                  <circle className="marble-sphere" cx={current.x} cy={current.y} r="20" fill={`url(#${prefix}-marble-${color})`} stroke="#21130b" strokeWidth="2" />
                 </g>
               );
             })}
