@@ -166,21 +166,49 @@ jobs:
         run: python3 scripts/verify-web-artifact.py "$GITHUB_SHA" Web/Controller/dist
       - name: Install pinned XcodeGen binary
         run: scripts/install-xcodegen.sh
-      - name: Cache SwiftPM and compilation intermediates
+      - name: Cache native Swift dependency repositories
+        uses: actions/cache@v4
+        with:
+          path: build/SourcePackages/repositories
+          key: native-swift-sources-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-${{ hashFiles('Package.swift', 'project.yml', '**/Package.resolved') }}
+      - name: Restore generated app branding
+        id: branding-cache
         uses: actions/cache@v4
         with:
           path: |
-            build/SourcePackages
-            build/Build/Intermediates.noindex
-            ~/Library/Caches/org.swift.swiftpm
-          key: native-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-${{ matrix.scheme }}-${{ hashFiles('Package.swift', 'project.yml', 'Apps/**/*.swift', 'Sources/**/*.swift') }}
-          restore-keys: |
-            native-${{ runner.os }}-${{ runner.arch }}-${{ env.XCODE_VERSION }}-${{ matrix.scheme }}-
-      - name: Generate app branding assets
+            Apps/Controller/Branding.xcassets/Contents.json
+            Apps/Controller/Branding.xcassets/AppIcon.appiconset
+            Apps/TV/Branding.xcassets/Contents.json
+            Apps/TV/Branding.xcassets/BrandAssets.brandassets
+          key: generated-branding-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/generate_branding.py', 'scripts/branding-requirements.txt', 'Assets/Branding/JokersAndMarbles-AppIcon-1024.png') }}
+      - name: Restore Pillow downloads
+        if: steps.branding-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/branding-pip
+          key: branding-pip-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/branding-requirements.txt') }}
+      - name: Generate or verify app branding assets
+        env:
+          BRANDING_CACHE_HIT: ${{ steps.branding-cache.outputs.cache-hit }}
+          PIP_CACHE_DIR: ${{ runner.temp }}/branding-pip
         run: |
-          python3 -m venv "$RUNNER_TEMP/branding-venv"
-          "$RUNNER_TEMP/branding-venv/bin/pip" install Pillow==11.3.0
-          "$RUNNER_TEMP/branding-venv/bin/python" scripts/generate_branding.py
+          set -euo pipefail
+          branding_ready() {
+            [[ -s Apps/Controller/Branding.xcassets/Contents.json &&
+               -s Apps/Controller/Branding.xcassets/AppIcon.appiconset/Contents.json &&
+               -s Apps/Controller/Branding.xcassets/AppIcon.appiconset/AppIcon.png &&
+               -s Apps/TV/Branding.xcassets/Contents.json &&
+               -s Apps/TV/Branding.xcassets/BrandAssets.brandassets/Contents.json &&
+               "$(find Apps/TV/Branding.xcassets/BrandAssets.brandassets -name '*.png' -size +0c | wc -l | tr -d ' ')" = 10 ]]
+          }
+          if [[ "$BRANDING_CACHE_HIT" == true ]] && branding_ready; then
+            echo 'Using generated branding cache'
+          else
+            python3 -m venv "$RUNNER_TEMP/branding-venv"
+            "$RUNNER_TEMP/branding-venv/bin/pip" install -r scripts/branding-requirements.txt
+            "$RUNNER_TEMP/branding-venv/bin/python" scripts/generate_branding.py
+            branding_ready
+          fi
       - run: xcodegen generate
       - name: Build unsigned simulator app
         env:
@@ -188,10 +216,13 @@ jobs:
           DESTINATION: ${{ matrix.destination }}
         run: |
           set -euo pipefail
-          xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Release -destination "$DESTINATION" -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project JokersAndMarbles.xcodeproj -scheme "$SCHEME" -configuration Release -destination "$DESTINATION" -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build
           mkdir -p dist
           APP=$(find build/Build/Products -maxdepth 2 -name "$SCHEME.app" -print -quit)
           test -n "$APP"
+          ARCHS_BUILT="$(lipo -archs "$APP/$SCHEME")"
+          echo "$SCHEME simulator architectures: $ARCHS_BUILT"
+          test "$ARCHS_BUILT" = arm64
           test -s "$APP/BrowserController/index.html"
           ditto -c -k --keepParent "$APP" "dist/$SCHEME.zip"
       - uses: actions/upload-artifact@v4

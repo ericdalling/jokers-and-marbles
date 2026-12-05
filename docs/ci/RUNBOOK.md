@@ -11,7 +11,23 @@ swift test
 
 On macOS, run `scripts/install-xcodegen.sh`, `xcodegen generate`, then the relevant `xcodebuild` command from the workflow.
 
+## Fast PR checks and on-demand visual review
+
+Work in a draft PR. Each push runs normal CI, with the classifier selecting the needed web, Swift, asset and native checks. The Visual review workflow only runs its lightweight plan/gate on routine PR events. For UI, movement, protocol, assets and other changes classified as visual, the draft gate passes with a non-blocking warning that evidence has not yet been requested. A green draft status confirms that CI deferred visual review, not that visual tests ran. A ready (non-draft) PR with new visual-sensitive changes must request fresh evidence before its gate can pass.
+
+When the exact revision is ready to merge, select **Ready for review**. This launches all planned simulator captures in the PR's merge context. For an already-ready PR (or after another push), convert it to draft first, then select **Ready for review**. A new push does not carry over a previous green visual gate. Before merging, verify the visual and regular gates for the current revision and that the base has not moved since validation. For unrelated changes the visual gate passes without starting any Mac runners.
+
+Use **Actions → Visual review → Run workflow** for an occasional full regression run on a chosen ref. Such a run does not replace the PR's own visual gate. There are no scheduled runs. Branch enforcement, if enabled, should require both gates; if not, verify both before merging rather than relying on the Merge button.
+
+## Simulator architecture
+
+CI simulator builds and the downloadable unsigned simulator apps target ARM64 (Apple silicon Macs). Intel simulator binaries are not produced. CI checks the executable architecture before uploading each simulator app. This does not change the signed iOS and tvOS device archives or TestFlight.
+
+Use the Xcode build timing summary to compare equivalent simulator jobs on the same source, SDK and runner image. Report elapsed time separately from runner queue and note whether the cache was cold, fallback or exact. The first run under a new simulator cache key is expected to be cold.
+
 ## Cache verification
+
+Native and visual builds cache Swift package repository downloads, not multi-hundred-megabyte compilation intermediates. Keys include runner architecture, Xcode version, and dependency definitions and resolution files when present. Native app branding uses an exact cache keyed by artwork, generator, and pinned Pillow requirements; missing output falls back to generation. Pillow downloads have a separate cache for that fallback. TestFlight remains independent.
 
 1. A clean run is one where the Actions cache reports a miss. Confirm the workflow builds and tests successfully.
 2. Rerun the exact commit to exercise exact-key warm caches. Confirm checksum verification and all tests pass.
