@@ -42,6 +42,7 @@ jobs:
         env:
           VISUAL_CI_EVENT: ${{ github.event_name }}
           VISUAL_CI_ACTION: ${{ github.event.action }}
+          VISUAL_CI_DRAFT: ${{ github.event.pull_request.draft == true }}
         run: python3 scripts/classify-ci-changes.py "$RUNNER_TEMP/changed-paths.txt"
 
   web:
@@ -234,6 +235,7 @@ jobs:
           DEVICE: ${{ matrix.device }}
           BASELINE_WEB_DIST: ${{ runner.temp }}/visual-baseline-web
           VISUAL_DERIVED_DATA: ${{ runner.temp }}/visual-build
+          VISUAL_TV_BASELINE: ${{ matrix.device == 'tv' && github.event_name == 'pull_request' }}
           VISUAL_SKIP_BUILD: '1'
         run: bash scripts/capture-visual-review.sh
       - uses: actions/upload-artifact@v4
@@ -261,6 +263,11 @@ jobs:
         run: |
           set -euo pipefail
           case "$VISUAL_MODE" in
+            draft-warning)
+              msg="Full visual review deferred on this draft. Select Ready for review when this revision is ready to merge."
+              echo "::warning::$msg"
+              printf '%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+              ;;
             awaiting-request)
               msg="Visual review required for this revision. When ready to merge, convert the PR to draft if needed, then select Ready for review."
               echo "::notice::$msg"
