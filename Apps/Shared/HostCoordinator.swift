@@ -302,7 +302,7 @@ final class HostCoordinator: ObservableObject {
                 try? "Local browser seat authenticated".write(
                     to: directory.appendingPathComponent("native-host-ready.txt"), atomically: true, encoding: .utf8)
             }
-            if let seats = browserSimulatorSeats, seats > 1 { current.finishPresentation() }
+            if browserSimulatorSeats == 6 { current.finishPresentation() }
             #endif
             host = current
             if let previous = result.displacedConnection, let old = browserSockets.removeValue(forKey: previous) {
@@ -346,7 +346,7 @@ final class HostCoordinator: ObservableObject {
                     self.publish()
                 }
                 presentation = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.35, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
             }
         if host.botTurn, presentation == nil {
             let work = DispatchWorkItem { [weak self] in

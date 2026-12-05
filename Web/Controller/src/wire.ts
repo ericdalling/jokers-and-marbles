@@ -1,4 +1,5 @@
 export type Position = { start: Record<string, never> } | { track: { _0: number } } | { home: { _0: number } };
+export type MovementSegment = { marble: number; displacement: boolean; route: Position[]; startMS: number; durationMS: number };
 export type Step = { marble: number; destination: Position };
 export type Marble = { seat: number; number: number; position: Position };
 export type Move = { cardIndex: number; steps: Step[] };
@@ -15,8 +16,10 @@ export type Snapshot = {
     activeSeat?: number;
     winner?: number;
     presentingMove: boolean;
+    elapsedMoveMS?: number;
+    sampledAtMS?: number;
     marbles: Marble[];
-    lastMove?: { revision?: number; seat: number; steps: Step[]; before: Marble[]; routes: Position[][] };
+    lastMove?: { revision?: number; card?: Card; segments?: MovementSegment[]; durationMS?: number; seat: number; steps: Step[]; before: Marble[]; routes: Position[][] };
   };
   player: string;
   personal: { seat?: number; hand: Card[]; legalPlays: Move[] };

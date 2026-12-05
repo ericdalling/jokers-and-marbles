@@ -8,7 +8,6 @@ import { boardLayout } from "./boardGeometry";
 export async function drawBoardMesh(canvas: HTMLCanvasElement, seats: number, localSeat: number,
   zoom: number, signal: AbortSignal, ready: (visible: boolean) => void) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.outputColorSpace = SRGBColorSpace;
   const scene = new Scene();
   const layout = boardLayout(seats, localSeat);
@@ -23,9 +22,7 @@ export async function drawBoardMesh(canvas: HTMLCanvasElement, seats: number, lo
   const materials = new Set<Material>([darkWell]);
   const geometries = new Set<Mesh["geometry"]>();
   const textures = new Set<Texture>();
-  let observer: ResizeObserver | undefined;
   const dispose = () => {
-    observer?.disconnect();
     renderer.dispose();
     for (const material of materials) material.dispose();
     for (const geometry of geometries) geometry.dispose();
@@ -56,24 +53,20 @@ export async function drawBoardMesh(canvas: HTMLCanvasElement, seats: number, lo
       pivot.add(piece);
       scene.add(pivot);
     }
-    function render() {
-      const { width, height } = canvas.getBoundingClientRect();
-      if (width <= 0 || height <= 0 || signal.aborted) return;
-      const scale = Math.min(width / layout.halfWidth, height / layout.halfHeight) * 1000 / zoom;
-      const horizontal = width / scale;
-      const vertical = height / scale;
-      camera.left = -horizontal;
-      camera.right = horizontal;
-      camera.top = vertical;
-      camera.bottom = -vertical;
-      camera.updateProjectionMatrix();
-      renderer.setSize(width, height, false);
-      renderer.render(scene, camera);
-      ready(true);
-    }
-    observer = new ResizeObserver(render);
-    observer.observe(canvas);
-    render();
+    // Project the static mesh into the same canonical view box as the SVG.
+    // CSS fits both into the viewport. Opening/closing a move panel can resize
+    // that viewport without redrawing the GLB while marbles are moving.
+    const halfWidth = layout.halfWidth * zoom / 1000;
+    const halfHeight = layout.halfHeight * zoom / 1000;
+    camera.left = -halfWidth;
+    camera.right = halfWidth;
+    camera.top = halfHeight;
+    camera.bottom = -halfHeight;
+    camera.updateProjectionMatrix();
+    const width = 1536;
+    renderer.setSize(width, Math.round(width * halfHeight / halfWidth), false);
+    renderer.render(scene, camera);
+    ready(true);
   } catch {
     dispose();
     if (!signal.aborted) ready(false);

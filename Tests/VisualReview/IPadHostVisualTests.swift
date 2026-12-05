@@ -24,15 +24,20 @@ final class IPadHostVisualTests: XCTestCase {
                     if baseline { app.launchArguments.append("--visual-host-baseline") }
                     app.launch()
                     let browser = app.webViews.firstMatch
-                    let hand = browser.staticTexts["Your hand"]
+                    // Wait for the native web view before querying its potentially
+                    // expensive WebKit accessibility subtree.
+                    XCTAssertTrue(browser.waitForExistence(timeout: 30),
+                                  "The embedded controller must appear")
+                    let hand = browser.staticTexts.matching(identifier: "Your hand").firstMatch
                     let authenticated = hand.waitForExistence(timeout: 70)
+                    XCTAssertTrue(authenticated, "The embedded seat must authenticate before capture")
                     for _ in 0..<24 {
                         let frame = browser.frame
                         if !frame.isEmpty, (frame.width > frame.height) == landscape { break }
                         Thread.sleep(forTimeInterval: 0.25)
                     }
 
-                    if !baseline && authenticated {
+                    if !baseline {
                         let playerName = "Eric With A Very Long Player Name"
                         let nameElements = browser.staticTexts.matching(identifier: playerName)
                         let activeBadge = nameElements.element(boundBy: 1)
@@ -48,7 +53,6 @@ final class IPadHostVisualTests: XCTestCase {
                     attachment.name = "\(prefix)-\(suffix)"
                     attachment.lifetime = .keepAlways
                     add(attachment)
-                    XCTAssertTrue(authenticated, "The embedded seat must authenticate before capture")
                     XCTAssertTrue(app.buttons["Invite"].isEnabled, "The room must keep its guest join link")
                     let frame = browser.frame
                     XCTAssertTrue(!frame.isEmpty && (frame.width > frame.height) == landscape,

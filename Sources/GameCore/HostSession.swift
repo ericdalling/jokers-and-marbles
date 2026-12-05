@@ -18,6 +18,18 @@ public struct TeamInvitation: Codable, Equatable, Sendable {
     public let recipient: UUID
 }
 
+public struct MovementSegment: Codable, Sendable {
+    public let marble: Int
+    public let route: [MarblePosition]
+    public let displacement: Bool
+    public let startMS: Int
+    public let durationMS: Int
+
+    public func progress(elapsedMS: Double) -> Double {
+        min(1, max(0, (elapsedMS - Double(startMS)) / Double(durationMS)))
+    }
+}
+
 public struct PublicMove: Codable, Sendable {
     public let seat: Int
     public let card: PlayingCard
@@ -26,19 +38,11 @@ public struct PublicMove: Codable, Sendable {
     public let routes: [[MarblePosition]]
     public let revision: Int
 
-    public var animationDuration: Double {
-        let distance = routes.reduce(0) { $0 + max(1, $1.count - 1) }
-        return max(0.24, Double(distance) * 0.065)
-    }
+    public let segments: [MovementSegment]
+    public let durationMS: Int
+    public func bumpedMarbles(after: [GameMarble]) -> [Int] { segments.filter(\.displacement).map(\.marble) }
+    public var animationDuration: Double { Double(durationMS) / 1000 }
 
-    public func bumpedMarbles(after: [GameMarble]) -> [Int] {
-        before.indices.filter { index in
-            guard after.indices.contains(index), before[index].position != after[index].position,
-                  !steps.contains(where: { $0.marble == index }),
-                  case .track = before[index].position else { return false }
-            return true
-        }
-    }
 }
 
 public struct PublicSession: Codable, Sendable {
@@ -56,6 +60,14 @@ public struct PublicSession: Codable, Sendable {
     public let revision: Int
     public let lastMove: PublicMove?
     public let presentingMove: Bool
+    public var elapsedMoveMS: Int = 0
+    public var sampledAtMS: Double? = nil
+    // Local monotonic anchor is initialized on construction or decoding, including after reconnect.
+    public let receivedAt = ContinuousClock.now
+    enum CodingKeys: String, CodingKey {
+        case ruleset, capacity, individual, members, invitations, seats, activeSeat, marbles
+        case drawCount, discard, winner, revision, lastMove, presentingMove, elapsedMoveMS, sampledAtMS
+    }
 }
 
 public struct PrivateSession: Codable, Sendable {
@@ -82,6 +94,7 @@ public struct HostSession: Sendable {
     private var revision = 0
     private var lastMove: PublicMove?
     private var presentingMove = false
+    private var moveStart = ContinuousClock.now
 
     public init(capacity: Int, individual: Bool) throws {
         guard (3...6).contains(capacity), individual || capacity % 2 == 0 else {
@@ -196,9 +209,12 @@ public struct HostSession: Sendable {
     }
 
     public func publicState() -> PublicSession {
-        PublicSession(ruleset: ruleset, capacity: capacity, individual: individual, members: members, invitations: invitations,
+        let sampledAtMS = Date().timeIntervalSince1970 * 1000
+        let elapsed = moveStart.duration(to: .now).components
+        let ms = Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)
+        return PublicSession(ruleset: ruleset, capacity: capacity, individual: individual, members: members, invitations: invitations,
                       seats: seats, activeSeat: game?.activeSeat, marbles: game?.marbles ?? [],
-                      drawCount: game?.drawCount, discard: game?.topDiscard, winner: game?.winner, revision: revision, lastMove: lastMove, presentingMove: presentingMove)
+                      drawCount: game?.drawCount, discard: game?.topDiscard, winner: game?.winner, revision: revision, lastMove: lastMove, presentingMove: presentingMove, elapsedMoveMS: ms, sampledAtMS: sampledAtMS)
     }
 
     // Caller must bind id to an authenticated connection, never trust a client-supplied identity.
@@ -247,12 +263,15 @@ public struct HostSession: Sendable {
             throw HostSessionError.unauthorized
         }
         let before = current.marbles
-        let routes = current.movementRoutes(for: move)
+        let segments = current.movementSegments(for: move)
+        let routes = segments.filter { !$0.displacement }.map(\.route)
         try current.play(move, by: seat)
         if let card = current.topDiscard {
-            lastMove = PublicMove(seat: seat, card: card, steps: move.steps, before: before, routes: routes, revision: revision + 1)
+            lastMove = PublicMove(seat: seat, card: card, steps: move.steps, before: before, routes: routes, revision: revision + 1, segments: segments,
+                                  durationMS: (segments.last.map { $0.startMS + $0.durationMS } ?? 0) + 240)
         }
         game = current
+        moveStart = .now
         presentingMove = true
         revision += 1
     }

@@ -50,3 +50,7 @@ TestFlight is serialized and never cancels an active release. A manual retry mus
 Revert the CI optimization commit or PR with a normal revert commit. Do not delete recovery branches, change branch protection, or reuse PR artifacts for release. If only artifact reuse is implicated, restore local web builds in each native job first while retaining the classifier and stable gates.
 
 Physical-device acceptance is separate from CI and must remain open until actual iPhone, iPad and Apple TV testing is documented.
+
+## Manual cross-device movement check
+
+The browser animation uses a controlled clock in automated tests. Do not gate merges on real-time frame timestamps across browsers and hosted simulators. For synchronized movement changes, try the resulting TestFlight build on Apple TV and iPad hosts with a phone browser controller. Compare a multi-hole move and a capture on the host and browser, then reconnect a browser during movement and check that it catches up to the same board.
