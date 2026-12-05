@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
-import type { Reply } from "../src/wire";
+import type { MovementSegment, Reply } from "../src/wire";
 import { movementClockErrors, type Frame } from "./movement-timing";
 
 const run = promisify(execFile);
@@ -105,14 +105,15 @@ test("native board and two browser layouts sample the same live movement", async
   // tvOS can deliver real framebuffer screenshots while its video encoder stays silent.
   // Keep the acquisition brackets and preserve the observed spacing in the encoded movie.
   const framesDir = await mkdtemp(join(tmpdir(), "movement-frames-"));
-  const tvFrames: { file: string; begin: number; end: number }[] = [];
-  const framePairs = new Map<number, Promise<PromiseSettledResult<unknown>[]>>();
+  type TVFrame = { file: string; begin: number; end: number; revision?: number };
+  const tvFrames: TVFrame[] = [];
+  const frameProbes = new Map<number, Promise<PromiseSettledResult<void>[]>>();
   let frameIndex = 0;
-  async function captureTVFrame() {
+  async function captureTVFrame(revision?: number) {
     const file = "frame-" + frameIndex++ + ".jpg";
     const begin = Date.now();
     await run("xcrun", ["simctl", "io", device, "screenshot", "--type=jpeg", join(framesDir, file)], { timeout: 15000 });
-    tvFrames.push({ file, begin, end: Date.now() });
+    tvFrames.push({ file, begin, end: Date.now(), revision });
   }
   async function playHumanTurn() {
     const activeClient = () => latest.findIndex(({ snapshot }) => snapshot && !snapshot.room.presentingMove &&
@@ -154,19 +155,24 @@ test("native board and two browser layouts sample the same live movement", async
       await playHumanTurn();
       await captureTVFrame();
       await captureTVFrame();
-      // A single slow CLI screenshot must not consume the entire move window.
-      // Request two real framebuffer captures from the first observed move
-      // broadcast, with staggered starts so they can show different positions.
+      // The simctl process can outlive the entire move. Sample three phases of
+      // an actual travel segment and verify completion timestamps and pixels below.
       queueTVFrames = room => {
         const move = room.lastMove;
         const revision = move?.revision;
-        if (revision === undefined || framePairs.has(revision) ||
-          !move?.segments?.some(step => step.route.length >= 4) ||
-          !latest.some(reply => reply.snapshot?.personal.seat === move.seat)) return;
-        framePairs.set(revision, Promise.allSettled([
-          captureTVFrame(),
-          new Promise<void>(resolve => setTimeout(resolve, 280)).then(captureTVFrame),
-        ]));
+        if (revision === undefined || frameProbes.has(revision) || frameProbes.size >= 3 ||
+          !latest.some(reply => reply.snapshot?.personal.seat === move?.seat)) return;
+        const segment = move?.segments?.filter(step => !step.displacement && step.route.length >= 4)
+          .reduce<MovementSegment | undefined>(
+            (longest, step) => !longest || step.durationMS > longest.durationMS ? step : longest, undefined);
+        if (!segment) return;
+        const elapsed = room.elapsedMoveMS ?? 0;
+        const offsets = [0, 0.35, 0.7].map(fraction =>
+          Math.max(35, segment.startMS + fraction * segment.durationMS - elapsed - 90));
+        frameProbes.set(revision, Promise.allSettled(offsets.map(async delay => {
+          await new Promise<void>(resolve => setTimeout(resolve, delay));
+          await captureTVFrame(revision);
+        })));
       };
     }
     await expect.poll(async () => {
@@ -177,12 +183,14 @@ test("native board and two browser layouts sample the same live movement", async
       return recorderLog.toLowerCase().includes("recording started") || await videoSize() > 0;
     }, { message: "Simulator recorder never signaled readiness or wrote video", timeout: 45000 }).toBe(true);
     const recordingReady = Date.now();
-    const tvCaptureAttempts: { revision: number; first: number; last: number; frames: number }[] = [];
+    const tvCaptureAttempts: { revision: number; first: number; last: number;
+      captures: TVFrame[]; inWindow: number; distinct: boolean; failedProbes: number }[] = [];
     for (let turn = 0; turn < 24; turn++) {
       const { move, room, personal } = await playHumanTurn();
       if (!move || move.seat !== personal.seat || move.revision === room.lastMove?.revision ||
         !move.segments?.some(step => step.route.length >= 4)) continue;
       const revision = move.revision!;
+      if (isTV && !frameProbes.has(revision)) continue;
       const capture = async (name: string, action: () => Promise<unknown>) => {
         const begin = Date.now();
         await action();
@@ -208,24 +216,24 @@ test("native board and two browser layouts sample the same live movement", async
       }
       if (isTV) {
         const first = host[0][0], last = host[host.length - 1][0];
-        const pair = await framePairs.get(revision);
-        const rejected = pair?.find(frame => frame.status === "rejected");
-        if (rejected?.status === "rejected") throw rejected.reason;
-        const duringMove = tvFrames.filter(frame => frame.begin <= last && frame.end >= first);
-        tvCaptureAttempts.push({ revision, first, last, frames: duringMove.length });
-        await writeFile(dir + "/tv-capture-attempts.json", JSON.stringify(tvCaptureAttempts, null, 2));
-        if (duringMove.length < 2) {
-          // Retry missing evidence in this same job, not timing or visual-test failures.
-          // A macOS runner can stall an individual simctl screenshot for several seconds.
-          if (tvCaptureAttempts.length < 3) continue;
-          throw new Error("Apple TV delivered fewer than two framebuffer captures on each of three timed turns");
-        }
+        const results = await frameProbes.get(revision)!;
+        const captures = tvFrames.filter(frame => frame.revision === revision);
+        // An invocation merely overlapping the move doesn't prove when the
+        // framebuffer was read. Require the entire acquisition to be in-window.
+        const duringMove = captures.filter(frame => frame.begin >= first && frame.end <= last);
         const images = await Promise.all(duringMove.map(frame => readFile(join(framesDir, frame.file))));
-        expect(images.some(image => !image.equals(images[0])), "The measured tvOS frames must show a visible change").toBe(true);
-        for (const frame of duringMove) {
-          await copyFile(join(framesDir, frame.file), join(dir!, "move-" + revision + "-" + frame.end + ".jpg"));
+        const distinct = images.some(image => !image.equals(images[0]));
+        tvCaptureAttempts.push({ revision, first, last, captures, inWindow: duringMove.length, distinct,
+          failedProbes: results.filter(result => result.status === "rejected").length });
+        await writeFile(dir + "/tv-capture-attempts.json", JSON.stringify(tvCaptureAttempts, null, 2));
+        // Retain samples even when they fail so slow/stale screenshots are diagnosable.
+        for (const frame of captures) {
+          await copyFile(join(framesDir, frame.file), join(dir!, "move-" + revision + "-" + frame.file));
         }
-
+        if (duringMove.length < 2 || !distinct) {
+          if (tvCaptureAttempts.length < 3) continue;
+          throw new Error("Apple TV did not deliver two different in-window framebuffer captures on any of three timed turns");
+        }
       }
       // Videos cover the timed move. Take supporting stills afterward so screenshot processing
       // doesn't compete with rendering during the measurement window.
@@ -247,7 +255,7 @@ test("native board and two browser layouts sample the same live movement", async
     recorder?.kill("SIGINT");
     await finished;
     if (isTV) {
-      await Promise.all(framePairs.values());
+      await Promise.all(frameProbes.values());
       tvFrames.sort((a, b) => a.end - b.end);
       await writeFile(dir + "/host-frames.json", JSON.stringify(tvFrames));
       if (tvFrames.length >= 2) {
