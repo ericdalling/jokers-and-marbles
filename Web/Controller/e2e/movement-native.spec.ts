@@ -6,9 +6,9 @@ import { once } from "node:events";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import type { Reply } from "../src/wire";
+import { movementClockErrors, type Frame } from "./movement-timing";
 
 const run = promisify(execFile);
-type Frame = [wallMS: number, moveMS: number];
 declare global { interface Window { movementSamples: Record<number, Frame[]> } }
 
 // Keep the action/DOM trace and the two browser videos, but don't simultaneously
@@ -193,13 +193,12 @@ test("native board and two browser layouts sample the same live movement", async
       const host: Frame[] = JSON.parse(await readFile(file, "utf8"));
       const clients = await Promise.all(pages.map(p => p.evaluate(r => window.movementSamples[r] ?? [], revision)));
       const toleranceMS = 95; // One canonical travel hole.
-      const errors = clients.map(frames => frames.flatMap(([wall, ms]) => {
-        if (!host.length || wall < host[0][0] || wall > host[host.length - 1][0]) return [];
-        const nearest = host.reduce((a, b) => Math.abs(a[0] - wall) <= Math.abs(b[0] - wall) ? a : b);
-        return [Math.abs(nearest[1] - ms)];
-      }));
+      // Compare the presentation clocks at the same wall time. Actual
+      // framebuffer motion is verified separately below, never interpolated.
+      const maxHostSampleGapMS = toleranceMS * 3;
+      const errors = clients.map(frames => movementClockErrors(host, frames, maxHostSampleGapMS));
       const timing = {
-        move, toleranceMS, recordingStart, recordingReady, host, clients, errors,
+        move, toleranceMS, maxHostSampleGapMS, recordingStart, recordingReady, host, clients, errors,
         browserDeliveries: deliveries.map(delivery => delivery.get(revision) ?? null),
       };
       await writeFile(dir + "/timing.json", JSON.stringify(timing, null, 2));

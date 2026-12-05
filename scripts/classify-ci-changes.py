@@ -25,10 +25,12 @@ RELEASE_PREFIXES = (".github/workflows/testflight.yml", "scripts/testflight.sh",
 def classify(paths: list[str]) -> dict[str, bool | str]:
     categories: set[str] = set()
     unknown = False
+    native_visual = False
     for raw in paths:
         path = raw.strip().replace("\\", "/")
         if not path:
             continue
+        native_visual |= path.startswith(("Apps/", "Tests/VisualReview/", "scripts/capture-visual-review", "scripts/verify-tv-board"))
         suffix = pathlib.PurePosixPath(path).suffix.lower()
         if path.startswith(INFRA_PREFIXES):
             categories.add("infrastructure")
@@ -52,7 +54,7 @@ def classify(paths: list[str]) -> dict[str, bool | str]:
     docs_only = bool(categories) and categories == {"docs"} and not unknown
     web = full or "react" in categories or "assets" in categories or "protocol" in categories
     native = full or "react" in categories or "swift" in categories or "assets" in categories or "protocol" in categories
-    visual = full or "react" in categories or "assets" in categories or "protocol" in categories
+    visual = native_visual or full or "react" in categories or "assets" in categories or "protocol" in categories
     assets = full or "assets" in categories
     release = full or "release" in categories
     if not paths:
@@ -71,12 +73,31 @@ def classify(paths: list[str]) -> dict[str, bool | str]:
     }
 
 
+def visual_mode(required: bool, event: str, action: str, *, draft: bool = False) -> str:
+    """A push cannot authorize visual runner spending for a new revision."""
+    if event == "workflow_dispatch":
+        return "run"
+    if event != "pull_request":
+        raise ValueError(f"Unexpected visual validation event: {event}")
+    if not required:
+        return "not-required"
+    if action == "ready_for_review":
+        return "run"
+    return "draft-warning" if draft else "awaiting-request"
+
+
 def main() -> None:
     if len(sys.argv) > 1:
         paths = [line for arg in sys.argv[1:] for line in pathlib.Path(arg).read_text().splitlines()]
     else:
         paths = sys.stdin.read().splitlines()
     result = classify(paths)
+    visual_event = os.environ.get("VISUAL_CI_EVENT")
+    if visual_event:
+        result["visual_mode"] = visual_mode(
+            result["visual"], visual_event, os.environ.get("VISUAL_CI_ACTION", ""),
+            draft=os.environ.get("VISUAL_CI_DRAFT") == "true",
+        )
     print(json.dumps(result, sort_keys=True))
     output = pathlib.Path(str(os.environ.get("GITHUB_OUTPUT", "")))
     if str(output) != ".":
