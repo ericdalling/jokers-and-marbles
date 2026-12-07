@@ -11,10 +11,10 @@ This file is the durable resume point for issue #86.
 - [x] Build iOS visual products once for iPhone/iPad capture; use `test-without-building` for iPad.
 - [x] Add dependency-aware classification and fail-closed stable gates with regression tests.
 - [x] Preserve parallel iOS/tvOS TestFlight archives while building React once in trusted context.
-- [ ] Prove clean-cache and warm-cache behavior in Actions.
-- [ ] Record comparable after samples and cancellation/retry rates.
+- [x] Verify successful cold and warm runs for the #92 native source/branding keys; broad cache hit-rate and controlled comparisons remain open.
+- [ ] Expand the [initial after measurements](AFTER.md) to enough comparable samples and report cancellation/retry rates.
 - [ ] Merge all implementation PRs and verify `main`.
-- [ ] Verify iOS/iPadOS and tvOS TestFlight builds and record build numbers.
+- [x] Verify iOS/iPadOS and tvOS on TestFlight build 237.0.1 ([release evidence](AFTER.md#trusted-release-evidence)).
 - [ ] Update issue #86 and roadmap #8; keep physical acceptance open.
 
 ## Decisions
