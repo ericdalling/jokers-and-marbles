@@ -2,7 +2,7 @@
 
 ## Trust and artifact flow
 
-The production browser bundle is built once per workflow and source revision with locked npm dependencies. Its manifest records the source SHA, Node/npm versions, input hashes and every output checksum. Native consumers verify the manifest before embedding it.
+The production browser bundle is built once per workflow and source revision with locked npm dependencies. Its manifest records the source SHA, Node/npm versions, input hashes and every output checksum. Regular CI makes the verified browser artifact available before unit and end-to-end tests finish. Native simulator builds and browser tests consume that same bundle in parallel. The browser tests regenerate source artwork needed by unit tests, not a second production bundle. Both jobs verify the artifact.
 
 Pull-request artifacts never cross into a credentialed release job. TestFlight starts only from a successful trusted `main` workflow, checks out that exact commit without persisted credentials, verifies it is an ancestor of `origin/main`, builds a new trusted browser artifact and verifies it independently in each archive job.
 
@@ -23,7 +23,7 @@ Rename and delete paths are included. Unknown paths fail closed to full validati
 
 ## Stable gates
 
-`Required merge gate` and `Required visual gate` always run. Each compares the classifier plan with actual dependency job results. A required job that is missing, skipped, cancelled or unsuccessful fails the gate; an expensive job that unexpectedly ran also fails, making scheduling regressions visible.
+`Required merge gate` and `Required visual gate` always run. Each compares the classifier plan with actual dependency job results. The regular gate requires the plan itself to succeed, as well as both the bundle and browser test branches whenever applicable. A required job that is missing, skipped, cancelled or unsuccessful fails the gate; an expensive job that unexpectedly ran also fails, making scheduling regressions visible.
 
 ## Cache keys
 
