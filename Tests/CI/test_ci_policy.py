@@ -88,6 +88,20 @@ class MergeGateTests(unittest.TestCase):
         results = {"cancelled": "cancelled", "failed": "failure", "skipped": "skipped"}
         self.assertEqual(4, len(gate.validate(plan, results)))
 
+    def test_bundle_and_browser_checks_must_both_finish(self):
+        plan = {"plan": True, "bundle": True, "web": True, "build": True}
+        all_green = {job: "success" for job in plan}
+        self.assertEqual([], gate.validate(plan, all_green))
+        for job in plan:
+            with self.subTest(job=job):
+                self.assertTrue(gate.validate(plan, {**all_green, job: "cancelled"}))
+        self.assertEqual([], gate.validate({**plan, "web": False}, {**all_green, "web": "skipped"}))
+
+    def test_failed_plan_is_not_mistaken_for_docs_only(self):
+        plan = {"plan": True, "bundle": False, "web": False, "build": False}
+        failed_plan = {job: "skipped" for job in plan}
+        self.assertEqual(["plan: expected success, got skipped"], gate.validate(plan, failed_plan))
+
     def test_unexpected_execution_fails(self):
         self.assertTrue(gate.validate({"native": False}, {"native": "success"}))
 

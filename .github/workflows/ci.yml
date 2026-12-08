@@ -61,8 +61,8 @@ jobs:
             echo '* Release-sensitive: `${{ steps.classify.outputs.release }}`'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  web:
-    name: Web bundle and tests
+  bundle:
+    name: Build browser bundle
     needs: plan
     if: needs.plan.outputs.web == 'true' || needs.plan.outputs.native == 'true'
     runs-on: ubuntu-latest
@@ -75,34 +75,51 @@ jobs:
           cache-dependency-path: Web/Controller/package-lock.json
       - name: Build immutable browser controller artifact
         run: scripts/build-web-artifact.sh "$GITHUB_SHA"
-      - name: Run browser unit tests
-        if: needs.plan.outputs.web == 'true'
-        run: npm test
-        working-directory: Web/Controller
-      - name: Cache Playwright Chromium
-        if: needs.plan.outputs.web == 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.65.1-chromium
-      - name: Install pinned Playwright Chromium
-        if: needs.plan.outputs.web == 'true'
-        run: npx playwright install --with-deps chromium
-        working-directory: Web/Controller
-      - name: Run browser end-to-end tests
-        if: needs.plan.outputs.web == 'true'
-        run: npm run test:e2e
-        working-directory: Web/Controller
-        env:
-          JOKERS_SCREENSHOTS: test-results/screenshots
       - uses: actions/upload-artifact@v4
         with:
           name: browser-controller-${{ github.sha }}
           path: Web/Controller/dist
           if-no-files-found: error
           retention-days: 7
+
+  web:
+    name: Browser unit and end-to-end tests
+    needs: [plan, bundle]
+    if: needs.plan.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: Web/Controller/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-controller-${{ github.sha }}
+          path: Web/Controller/dist
+      - name: Verify browser artifact provenance and checksums
+        run: python3 scripts/verify-web-artifact.py "$GITHUB_SHA" Web/Controller/dist
+      - name: Install test dependencies and generate source artwork
+        run: npm ci && bash prepare-assets.sh
+        working-directory: Web/Controller
+      - name: Run browser unit tests
+        run: npm test
+        working-directory: Web/Controller
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-1.65.1-chromium
+      - name: Install pinned Playwright Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: Web/Controller
+      - name: Run browser end-to-end tests
+        run: npm run test:e2e
+        working-directory: Web/Controller
+        env:
+          JOKERS_SCREENSHOTS: test-results/screenshots
       - uses: actions/upload-artifact@v4
-        if: needs.plan.outputs.web == 'true'
         with:
           name: browser-gameplay-screenshots
           path: Web/Controller/test-results/screenshots
@@ -143,7 +160,7 @@ jobs:
 
   build:
     name: Native simulator build (${{ matrix.scheme }})
-    needs: [plan, web]
+    needs: [plan, bundle]
     if: needs.plan.outputs.native == 'true'
     runs-on: macos-15
     env:
@@ -235,16 +252,16 @@ jobs:
   merge-gate:
     name: Required merge gate
     if: always()
-    needs: [plan, web, swift, assets, build]
+    needs: [plan, bundle, web, swift, assets, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Require every planned validation result
         env:
           PLAN: >-
-            {"web":${{ needs.plan.outputs.web == 'true' || needs.plan.outputs.native == 'true' }},"swift":${{ needs.plan.outputs.native == 'true' }},"assets":${{ needs.plan.outputs.assets == 'true' }},"build":${{ needs.plan.outputs.native == 'true' }}}
+            {"plan":true,"bundle":${{ needs.plan.outputs.web == 'true' || needs.plan.outputs.native == 'true' }},"web":${{ needs.plan.outputs.web == 'true' }},"swift":${{ needs.plan.outputs.native == 'true' }},"assets":${{ needs.plan.outputs.assets == 'true' }},"build":${{ needs.plan.outputs.native == 'true' }}}
           RESULTS: >-
-            {"web":"${{ needs.web.result }}","swift":"${{ needs.swift.result }}","assets":"${{ needs.assets.result }}","build":"${{ needs.build.result }}"}
+            {"plan":"${{ needs.plan.result }}","bundle":"${{ needs.bundle.result }}","web":"${{ needs.web.result }}","swift":"${{ needs.swift.result }}","assets":"${{ needs.assets.result }}","build":"${{ needs.build.result }}"}
         run: python3 scripts/merge-gate.py "$PLAN" "$RESULTS"
       - name: Publish outcome
         run: |
