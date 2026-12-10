@@ -28,6 +28,21 @@ The three uncancelled full visual #88 attempts in this cohort yielded two failur
 
 [Main CI for #88](https://github.com/ericdalling/jokers-and-marbles/actions/runs/47536578498) passed on `d00145131412d236878072e1252445562d8cfb3c` and both iOS/iPadOS and tvOS were verified for internal TestFlight build **0.1.0 (237.0.1)** in [the downstream TestFlight run](https://github.com/ericdalling/jokers-and-marbles/actions/runs/47537262533). Both release jobs hit their Swift dependency cache. The release workflow took 10m 36s; the full interval from main CI creation to release workflow completion was 17m 31s. That includes Apple verification and is not an isolated Apple processing duration. [The #89 release](https://github.com/ericdalling/jokers-and-marbles/actions/runs/47460490004) took 13m 19s downstream; the intervening failed uploads before #89 are not silently treated as slow successes.
 
+## December 9: effect of running native jobs alongside browser tests (#94)
+
+Timed existing successful Actions runs only: one pre-change #88 main reference, the immediately preceding #93 main run, and the #94 PR and main runs. All used the existing `macos-15` labels and the same Xcode 26.3 ARM64 Swift-source cache key and generated-branding key (confirmed hits for both on all eight native jobs). Matching caches does not control runner speed, queue pressure, browser setup, trigger, or source revision.
+
+| Run | Context | Required green | macOS job time | iOS / tvOS start after browser artifact build step | iOS / tvOS overlap with browser testing job |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [47536578498](https://github.com/ericdalling/jokers-and-marbles/actions/runs/47536578498) | #88 main, before | 6m 40s | 11m 30s | 41s / 41s | 0s / 0s |
+| [47849429040](https://github.com/ericdalling/jokers-and-marbles/actions/runs/47849429040) | #93 main, before | 9m 38s | 12m 00s | 163s / 163s | 0s / 0s |
+| [48093471433](https://github.com/ericdalling/jokers-and-marbles/actions/runs/48093471433) | #94 PR, after | 7m 08s | 11m 53s | 27s / 42s | 41s / 26s |
+| [48100725054](https://github.com/ericdalling/jokers-and-marbles/actions/runs/48100725054) | #94 main, after | 7m 41s | 9m 05s | 179s / 117s | 22s / 84s |
+
+Required-green and macOS job time use the definitions above. The artifact build step precedes upload; to isolate time after the **actual** native prerequisite, start at completion of the combined web job before #94 and completion of the bundle job after it. That completion-to-native-start gap was 3s per target on both earlier main runs, 24s / 39s on the #94 PR, and 175s / 113s on #94 main. These gaps include job scheduling/runner availability; they are not isolated queue telemetry. Overlap is the part of the browser testing job that ran after each native job began (both native jobs finished later).
+
+**Result:** Native builds no longer have to wait for Playwright and did overlap it in both #94 runs. Compared with #93 main the next main run reached green 1m 57s sooner and used 2m 55s fewer macOS job-minutes, but #88 main had already finished in 6m 40s. The long post-bundle start delays and varying native compile duration mean this is not a controlled estimate of savings. Continue measuring naturally occurring warm/cold runs by path class. Do not add runner jobs for this measurement or use a larger cache based on this sample.
+
 ## Still open
 
 Keep #86 open. Collect at least ten comparable samples where naturally available, separated by change class and cache state. Capture first failed actionable check and all applicable green gates separately; report cancelled and retried jobs with denominators. Use actual visual-required PRs and normal trusted releases, not artificially generated jobs. Regular CI, visual review and TestFlight reuse the browser bundle *within* their trust/workflow boundary but still build separately; sharing safe pre-merge evidence across regular and visual workflows remains a possible experiment, with no reuse of PR artifacts in release jobs. Preserve physical acceptance as a separate gate.
