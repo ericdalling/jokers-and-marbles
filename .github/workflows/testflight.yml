@@ -20,6 +20,11 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip_upload: ${{ steps.scope.outputs.skip_upload }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -32,16 +37,42 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           git merge-base --is-ancestor HEAD origin/main
+      - name: Check exact upstream attempt for a docs-only receipt
+        id: scope
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_RUN: ${{ github.event.workflow_run.id }}
+          UPSTREAM_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          UPSTREAM_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          receipt=false
+          if [[ "$UPSTREAM_RUN" =~ ^[1-9][0-9]*$ && "$UPSTREAM_ATTEMPT" =~ ^[1-9][0-9]*$ && "$UPSTREAM_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            if jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$UPSTREAM_RUN/attempts/$UPSTREAM_ATTEMPT/jobs?per_page=100") &&
+               verdict=$(printf '%s' "$jobs" | python3 scripts/main-release-receipt.py "$UPSTREAM_RUN" "$UPSTREAM_SHA"); then
+              receipt="$verdict"
+            else
+              echo '::warning::Could not verify the docs-only receipt; using the normal trusted release path.'
+            fi
+          fi
+          echo "skip_upload=$receipt" >> "$GITHUB_OUTPUT"
+          if [[ "$receipt" == true ]]; then
+            echo 'No release: upstream required validation confirmed a docs-only main push.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.skip_upload != 'true'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: Web/Controller/package-lock.json
       - name: Build trusted browser controller once
+        if: steps.scope.outputs.skip_upload != 'true'
         env:
           EXPECTED_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: scripts/build-web-artifact.sh "$EXPECTED_SHA"
       - uses: actions/upload-artifact@v4
+        if: steps.scope.outputs.skip_upload != 'true'
         with:
           name: trusted-browser-controller-${{ github.run_id }}
           path: Web/Controller/dist
@@ -50,12 +81,14 @@ jobs:
 
   release:
     if: >-
+      needs.prepare.outputs.skip_upload != 'true' &&
+      (
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     needs: prepare
     runs-on: macos-26
     timeout-minutes: 45

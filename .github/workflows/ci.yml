@@ -36,10 +36,14 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          FORCED_PUSH: ${{ github.event.forced }}
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" == pull_request ]]; then
             git diff --name-only --diff-filter=ACDMRT "$BASE_SHA...HEAD" > "$RUNNER_TEMP/changed-paths.txt"
+          elif [[ "$EVENT_NAME" == push ]]; then
+            python3 scripts/main-ci-scope.py > "$RUNNER_TEMP/changed-paths.txt"
           else
             : > "$RUNNER_TEMP/changed-paths.txt"
           fi
@@ -269,6 +273,10 @@ jobs:
             echo '### Required merge gate passed'
             echo 'All planned jobs completed successfully; unplanned expensive jobs were skipped.'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Confirm docs-only main push for release policy v1
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.docs_only == 'true'
+        run: echo 'This validated push changes only allowlisted documentation.'
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success'

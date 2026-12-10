@@ -41,6 +41,12 @@ Native and visual builds cache Swift package repository downloads, not multi-hun
 - Checksum mismatch: discard and rebuild the artifact.
 - Visual DerivedData incompatibility: remove the reusable visual artifact and rerun its native build; do not use `test-without-building` against another Xcode/runtime/configuration.
 
+## Docs-only main pushes
+
+An ordinary single-parent fast-forward push to main can take the short path only when its exact before-to-after diff adds or edits regular Markdown files in the small allowlist (`README.md` and top-level `docs/ci/*.md`). Deletes, renames, mode changes, workflow changes, empty diffs and ambiguous push histories use the full existing main path. PR classification and visual checks are unchanged.
+
+The required merge gate still runs. Only its successful docs-only main receipt from the exact upstream Actions run attempt suppresses the automatic TestFlight archive and upload. No PR artifact is downloaded into TestFlight. Missing or unreadable receipts fall back to the ordinary trusted release. There is no unsigned simulator prerelease for the short path, since native builds are skipped. Check the main gate and the downstream TestFlight summary to verify a short-path push. Use a real docs merge rather than spending runners on a synthetic GitHub push.
+
 ## Release retry
 
 TestFlight is serialized and never cancels an active release. A manual retry must target `main`. The workflow revalidates trust, rebuilds the browser bundle in the trusted workflow and uses the workflow run attempt in the Apple build number, preserving idempotent retry behavior.
