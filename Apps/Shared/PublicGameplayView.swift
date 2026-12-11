@@ -33,6 +33,41 @@ struct PublicGameplayView: View {
             .accessibilityLabel(player.name)
             .accessibilityValue(active ? "Current turn" : "")
     }
+    private func drawStack(count: Int) -> some View {
+        ZStack {
+            // Suggest the height of the public draw pile without exposing card faces.
+            ForEach(0..<min(5, max(0, count - 1)), id: \.self) { layer in
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color(red: 0.83, green: 0.74, blue: 0.57))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(.black.opacity(0.65), lineWidth: 0.75)
+                    }
+                    .offset(x: CGFloat(layer - 5), y: CGFloat(7 - layer))
+                    .accessibilityHidden(true)
+            }
+            PremiumCardBack()
+                .offset(x: drawing ? 12 : 0, y: drawing ? -6 : 0)
+        }
+        .frame(width: 82, height: 116)
+        .shadow(color: .black.opacity(0.62), radius: 6, y: 5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Face-down draw pile")
+        .accessibilityValue("\(count) cards")
+    }
+
+    private func emptyCardSlot() -> some View {
+        RoundedRectangle(cornerRadius: 6)
+            .fill(.black.opacity(0.2))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color(red: 0.87, green: 0.75, blue: 0.49).opacity(0.65),
+                                  style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+            .frame(width: 82, height: 116)
+            .overlay(Text("Empty").font(.system(size: 16)).lineLimit(1))
+    }
+
     var body: some View {
         GeometryReader { geo in
             HStack(spacing: 14) {
@@ -67,15 +102,19 @@ struct PublicGameplayView: View {
                                     if state.capacity >= 4 { PremiumLogo().frame(maxWidth: board.size.width * 0.34) }
                                     HStack(spacing: 20) {
                                         VStack {
-                                            PremiumCardBack().frame(width: 82, height: 116)
-                                                .offset(x: drawing ? 12 : 0, y: drawing ? -6 : 0)
-                                                .background { PremiumCardBack().offset(x: -4, y: 4) }
-                                                .shadow(color: .black.opacity(0.7), radius: 5, y: 4)
+                                            if let count = state.drawCount, count > 0 {
+                                                drawStack(count: count)
+                                            } else {
+                                                emptyCardSlot()
+                                            }
                                             Text("Draw pile").font(.caption2)
                                         }
                                         VStack {
-                                            if let card = state.discard { PremiumCardView(card: card).frame(width: 82, height: 116) }
-                                            else { RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.5)).frame(width: 82, height: 116).overlay(Text("Empty").font(.system(size: 16)).lineLimit(1).minimumScaleFactor(0.5)) }
+                                            if let card = state.discard {
+                                                PremiumCardView(card: card).frame(width: 82, height: 116)
+                                            } else {
+                                                emptyCardSlot()
+                                            }
                                             Text("Discard").font(.caption2)
                                         }
                                     }

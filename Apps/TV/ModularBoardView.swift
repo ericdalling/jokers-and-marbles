@@ -38,6 +38,23 @@ struct ModularBoardView: View {
         let moving = Set(lastMove?.segments.map(\.marble) ?? [])
         ZStack {
         if ApprovedMeshBoard.available {
+            // Composite a single contact shadow under the existing board outline.
+            Canvas { context, size in
+                guard let layout = ModularBoardLayout(playerCount: playerCount) else { return }
+                let scale = layout.scale(in: size)
+                var silhouette = Path()
+                for seat in 0..<playerCount {
+                    let transform = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
+                        .scaledBy(x: scale, y: scale)
+                        .rotated(by: layout.angle(for: seat))
+                        .translatedBy(x: -layout.centerX, y: -layout.centerY)
+                    silhouette.addPath(Self.outline, transform: transform)
+                }
+                var shadow = context
+                shadow.translateBy(x: 0, y: 4)
+                shadow.addFilter(.blur(radius: 6))
+                shadow.fill(silhouette, with: .color(.black.opacity(0.64)))
+            }.allowsHitTesting(false)
             ApprovedMeshBoard(playerCount: playerCount, seatColors: seatColors ?? Array(0..<playerCount), marbles: meshMarbles(size: geo.size))
         }
         Canvas { context, size in
