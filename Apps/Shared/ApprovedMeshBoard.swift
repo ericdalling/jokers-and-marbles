@@ -62,15 +62,16 @@ private struct ApprovedGLB {
             let geometry = SCNGeometry(sources: sources, elements: [element])
             let material = SCNMaterial()
             material.lightingModel = .physicallyBased
-            material.roughness.contents = 0.55
+            material.roughness.contents = 0.52
             material.metalness.contents = 0
             let name = node["name"] as? String ?? ""
             if name == "maple body" {
                 material.diffuse.contents = UIImage(named: "maple.jpg") ?? UIImage(contentsOfFile: Bundle.main.path(forResource: "maple", ofType: "jpg") ?? "")
                 if material.diffuse.contents == nil { material.diffuse.contents = UIColor(red: 0.91, green: 0.76, blue: 0.53, alpha: 1) }
             } else {
-                let number = Int(name.split(separator: " ").last ?? "") ?? 0
-                material.diffuse.contents = UIColor(red: 0.12, green: 0.075, blue: 0.035, alpha: 1)
+                // Keep the machined recesses darker and less glossy than the maple face.
+                material.roughness.contents = 0.78
+                material.diffuse.contents = UIColor(red: 0.105, green: 0.064, blue: 0.033, alpha: 1)
             }
             geometry.materials = [material]
             let child = SCNNode(geometry: geometry)
@@ -117,18 +118,21 @@ struct ApprovedMeshBoard: View {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 350
+        ambient.light?.intensity = 325
+        ambient.light?.color = UIColor(red: 1, green: 0.94, blue: 0.86, alpha: 1)
         scene.rootNode.addChildNode(ambient)
         let key = SCNNode()
         key.light = SCNLight()
         key.light?.type = .directional
-        key.light?.intensity = 1000
+        key.light?.intensity = 975
+        key.light?.color = UIColor(red: 1, green: 0.96, blue: 0.90, alpha: 1)
         key.eulerAngles = SCNVector3(-0.4, -0.5, 0)
         scene.rootNode.addChildNode(key)
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light?.type = .directional
-        fill.light?.intensity = 220
+        fill.light?.intensity = 270
+        fill.light?.color = UIColor(red: 0.88, green: 0.93, blue: 1, alpha: 1)
         fill.eulerAngles = SCNVector3(0.6, 0.8, 0)
         scene.rootNode.addChildNode(fill)
         return scene
@@ -204,7 +208,7 @@ private struct TransparentBoardScene: UIViewRepresentable {
         material.roughness.contents = 0.09
         material.metalness.contents = 0
         material.clearCoat.contents = 1.0
-        material.clearCoatRoughness.contents = 0.06
+        material.clearCoatRoughness.contents = 0.04
         sphere.materials = [material]
         return SCNNode(geometry: sphere)
     }
