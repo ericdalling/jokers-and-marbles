@@ -43,6 +43,20 @@ Required-green and macOS job time use the definitions above. The artifact build 
 
 **Result:** Native builds no longer have to wait for Playwright and did overlap it in both #94 runs. Compared with #93 main the next main run reached green 1m 57s sooner and used 2m 55s fewer macOS job-minutes, but #88 main had already finished in 6m 40s. The long post-bundle start delays and varying native compile duration mean this is not a controlled estimate of savings. Continue measuring naturally occurring warm/cold runs by path class. Do not add runner jobs for this measurement or use a larger cache based on this sample.
 
+## December 11: isolate the required visual gate's iPad critical path
+
+These are three already-run, successful **full visual** attempts on different PRs; plan-only successes and canceled/superseded attempts are not part of this sample. Jobs API timestamps supply the required-gate, capture-step and macOS totals. Capture logs supply the line timestamps and XCTest's elapsed test time. This is an operational snapshot, not a before/after experiment or a P95 estimate.
+
+| Full visual run | Created to gate green | iPad capture step | Step start to iPad reset marker | Reset marker to xcodebuild invocation | Invocation to first test suite | Gameplay XCTest (reported) | Combined macOS job time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [#88](https://github.com/ericdalling/jokers-and-marbles/actions/runs/47534033822) | 20m 43s | 13m 32s | 6m 55s | 1m 24s | 2m 08s | 2m 38s | 41m 10s |
+| [#94](https://github.com/ericdalling/jokers-and-marbles/actions/runs/48095039580) | 22m 06s | 15m 32s | 4m 23s | 1m 37s | 6m 24s | 2m 45s | 40m 49s |
+| [#96](https://github.com/ericdalling/jokers-and-marbles/actions/runs/48584151928/job/149289446282) | 25m 27s | 17m 54s | 8m 55s | 1m 50s | 3m 20s | 3m 21s | 44m 31s |
+
+Combined macOS job time adds the two platform build jobs and all three capture jobs; it's runner time, not billable rounding or wall time. The iPad step starts before initial simulator boot/scene capture and ends after test report export and subsequent capture; displayed intervals are rounded and do not add up to the full step. The reset-to-invocation and invocation-to-test columns use emitted log timestamps as boundaries, so the second is not a measurement of compilation, simulator boot alone, or XCTest execution. All three used `test-without-building` and iPad completed last.
+
+**Next experiment:** On a normal required visual run, record monotonic phase boundaries for initial boot/scene captures, isolation reset/install, XCTest startup, actual assertions, and attachment export. The median observed XCTest startup interval was 3m 20s, even with prebuilt products; the game assertion itself took about three minutes. Prefer investigating simulator/test-runner startup and isolation while preserving both orientations, baseline evidence, full flow and screenshot assertions. Don't delete the reset or shorten assertions based on this observation alone; test equivalent clean-state behavior before changing any step. This cohort misses the 15-minute target and doesn't establish a general speedup. No jobs were started to collect it.
+
 ## Still open
 
 Keep #86 open. Collect at least ten comparable samples where naturally available, separated by change class and cache state. Capture first failed actionable check and all applicable green gates separately; report cancelled and retried jobs with denominators. Use actual visual-required PRs and normal trusted releases, not artificially generated jobs. Regular CI, visual review and TestFlight reuse the browser bundle *within* their trust/workflow boundary but still build separately; sharing safe pre-merge evidence across regular and visual workflows remains a possible experiment, with no reuse of PR artifacts in release jobs. Preserve physical acceptance as a separate gate.
