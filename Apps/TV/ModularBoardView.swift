@@ -37,24 +37,54 @@ struct ModularBoardView: View {
         GeometryReader { geo in
         let moving = Set(lastMove?.segments.map(\.marble) ?? [])
         ZStack {
-        if ApprovedMeshBoard.available {
-            // Composite a single contact shadow under the existing board outline.
-            Canvas { context, size in
-                guard let layout = ModularBoardLayout(playerCount: playerCount) else { return }
-                let scale = layout.scale(in: size)
-                var silhouette = Path()
-                for seat in 0..<playerCount {
-                    let transform = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
-                        .scaledBy(x: scale, y: scale)
-                        .rotated(by: layout.angle(for: seat))
-                        .translatedBy(x: -layout.centerX, y: -layout.centerY)
-                    silhouette.addPath(Self.outline, transform: transform)
-                }
+        // Draw the beveled sidewall below the authoritative maple face. The offset is
+        // in screen space for a consistent angle across joints, never in board coordinates.
+        Canvas { context, size in
+            guard let layout = ModularBoardLayout(playerCount: playerCount) else { return }
+            let scale = layout.scale(in: size)
+            var silhouette = Path()
+            for seat in 0..<playerCount {
+                let transform = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
+                    .scaledBy(x: scale, y: scale)
+                    .rotated(by: layout.angle(for: seat))
+                    .translatedBy(x: -layout.centerX, y: -layout.centerY)
+                silhouette.addPath(Self.outline, transform: transform)
+            }
+
+            // Canvas clips to its viewport. Fit the decoration to the space left by
+            // the face, rather than shifting or scaling the board and its hit targets.
+            let bounds = silhouette.boundingRect
+            let bottomSpace = max(0, size.height - bounds.maxY - 1)
+            let leftSpace = max(0, bounds.minX - 1)
+            let thickness = min(22, min(size.width, size.height) * 0.032, bottomSpace * 0.82, leftSpace * 3)
+            guard thickness > 0 else { return }
+
+            let blur = min(thickness * 0.34, (bottomSpace - thickness) * 0.48, leftSpace * 0.25)
+            if blur > 0 {
                 var shadow = context
-                shadow.translateBy(x: 0, y: 4)
-                shadow.addFilter(.blur(radius: 6))
-                shadow.fill(silhouette, with: .color(.black.opacity(0.64)))
-            }.allowsHitTesting(false)
+                shadow.translateBy(x: -thickness * 0.17, y: thickness)
+                shadow.addFilter(.blur(radius: blur))
+                shadow.fill(silhouette, with: .color(.black.opacity(0.68)))
+            }
+
+            // Overlapping slices step from the darker foot to the light maple shoulder.
+            // Drawing back-to-front keeps the sidewall opaque beneath the rendered top.
+            // It does not change the top, recessed holes, or tap targets.
+            for slice in (1...12).reversed() {
+                let depth = CGFloat(slice) / 12
+                let light = 1 - Double(depth)
+                var side = context
+                side.translateBy(x: -depth * thickness * 0.21, y: depth * thickness)
+                side.fill(silhouette, with: .color(Color(
+                    red: 0.40 + 0.39 * light,
+                    green: 0.23 + 0.37 * light,
+                    blue: 0.10 + 0.28 * light
+                )))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        if ApprovedMeshBoard.available {
             ApprovedMeshBoard(playerCount: playerCount, seatColors: seatColors ?? Array(0..<playerCount), marbles: meshMarbles(size: geo.size))
         }
         Canvas { context, size in
@@ -70,9 +100,6 @@ struct ModularBoardView: View {
                 let outline = Self.outline
                 if layer == 0 {
                 if ApprovedMeshBoard.available { continue }
-                var edge = ctx
-                edge.translateBy(x: 0, y: 12)
-                edge.fill(outline, with: .color(Color(red: 0.43, green: 0.24, blue: 0.11)))
                 ctx.fill(outline, with: .linearGradient(Gradient(colors: [Color(red: 0.99, green: 0.87, blue: 0.66), Color(red: 0.91, green: 0.73, blue: 0.48), Color(red: 0.97, green: 0.82, blue: 0.59)]), startPoint: CGPoint(x: 0, y: 60), endPoint: CGPoint(x: 0, y: 292)))
                 if let texture = Self.mapleTexture {
                     var wood = ctx
