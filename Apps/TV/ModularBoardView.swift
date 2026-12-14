@@ -42,7 +42,6 @@ struct ModularBoardView: View {
         Canvas { context, size in
             guard let layout = ModularBoardLayout(playerCount: playerCount) else { return }
             let scale = layout.scale(in: size)
-            let thickness = min(22, min(size.width, size.height) * 0.032)
             var silhouette = Path()
             for seat in 0..<playerCount {
                 let transform = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
@@ -52,10 +51,21 @@ struct ModularBoardView: View {
                 silhouette.addPath(Self.outline, transform: transform)
             }
 
-            var shadow = context
-            shadow.translateBy(x: -thickness * 0.17, y: thickness * 1.14)
-            shadow.addFilter(.blur(radius: thickness * 0.34))
-            shadow.fill(silhouette, with: .color(.black.opacity(0.68)))
+            // Canvas clips to its viewport. Fit the decoration to the space left by
+            // the face, rather than shifting or scaling the board and its hit targets.
+            let bounds = silhouette.boundingRect
+            let bottomSpace = max(0, size.height - bounds.maxY - 1)
+            let leftSpace = max(0, bounds.minX - 1)
+            let thickness = min(22, min(size.width, size.height) * 0.032, bottomSpace * 0.82, leftSpace * 3)
+            guard thickness > 0 else { return }
+
+            let blur = min(thickness * 0.34, (bottomSpace - thickness) * 0.48, leftSpace * 0.25)
+            if blur > 0 {
+                var shadow = context
+                shadow.translateBy(x: -thickness * 0.17, y: thickness)
+                shadow.addFilter(.blur(radius: blur))
+                shadow.fill(silhouette, with: .color(.black.opacity(0.68)))
+            }
 
             // Overlapping slices step from the darker foot to the light maple shoulder.
             // Drawing back-to-front keeps the sidewall opaque beneath the rendered top.
