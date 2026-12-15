@@ -33,27 +33,50 @@ struct PublicGameplayView: View {
             .accessibilityLabel(player.name)
             .accessibilityValue(active ? "Current turn" : "")
     }
-    private func drawStack(count: Int) -> some View {
-        ZStack {
-            // Suggest the height of the public draw pile without exposing card faces.
-            ForEach(0..<min(5, max(0, count - 1)), id: \.self) { layer in
+    // Keep all table depth within the existing card footprint so it can't
+    // cover a route. Only the visible top card ever uses face artwork.
+    private func tableStack<Face: View>(depth: CGFloat, @ViewBuilder face: () -> Face) -> some View {
+        ZStack(alignment: .top) {
+            if depth > 0 {
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(red: 0.83, green: 0.74, blue: 0.57))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 6)
-                            .strokeBorder(.black.opacity(0.65), lineWidth: 0.75)
-                    }
-                    .offset(x: CGFloat(layer - 5), y: CGFloat(7 - layer))
-                    .accessibilityHidden(true)
+                    .fill(.black.opacity(0.65))
+                    .frame(width: 76, height: 106)
+                    .offset(y: 10)
+                    .blur(radius: 4)
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(LinearGradient(colors: [
+                        Color(red: 0.94, green: 0.87, blue: 0.74),
+                        Color(red: 0.57, green: 0.44, blue: 0.30),
+                        Color(red: 0.25, green: 0.16, blue: 0.09)
+                    ], startPoint: .top, endPoint: .bottom))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(0.5), lineWidth: 1))
+                    .frame(width: 76, height: 106)
+                    .offset(y: depth)
             }
-            PremiumCardBack()
-                .offset(x: drawing ? 12 : 0, y: drawing ? -6 : 0)
+            face().frame(width: 76, height: 106)
         }
-        .frame(width: 82, height: 116)
-        .shadow(color: .black.opacity(0.62), radius: 6, y: 5)
+        .frame(width: 82, height: 116, alignment: .top)
+        .clipped()
+    }
+
+    private func drawStack(count: Int) -> some View {
+        tableStack(depth: min(10, CGFloat(count - 1))) {
+            PremiumCardBack()
+                .offset(x: drawing ? 3 : 0)
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Face-down draw pile")
         .accessibilityValue("\(count) cards")
+    }
+
+    private func pileLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(Color(red: 0.98, green: 0.89, blue: 0.73))
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(.black.opacity(0.65), in: Capsule())
     }
 
     private func emptyCardSlot() -> some View {
@@ -107,15 +130,15 @@ struct PublicGameplayView: View {
                                             } else {
                                                 emptyCardSlot()
                                             }
-                                            Text("Draw pile").font(.caption2)
+                                            pileLabel("Draw pile")
                                         }
                                         VStack {
                                             if let card = state.discard {
-                                                PremiumCardView(card: card).frame(width: 82, height: 116)
+                                                tableStack(depth: 0) { PremiumCardView(card: card) }
                                             } else {
                                                 emptyCardSlot()
                                             }
-                                            Text("Discard").font(.caption2)
+                                            pileLabel("Discard")
                                         }
                                     }
                                 }.scaleEffect(min(1, layout.scale(in: board.size) * 2.1))
