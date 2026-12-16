@@ -21,17 +21,60 @@ struct PublicGameplayView: View {
             return (ranks[rank.rawValue] ?? String(rank.rawValue)) + (suits[suit] ?? "")
         }
     }
+    private var ivory: Color { Color(red: 0.98, green: 0.89, blue: 0.73) }
+    private var espresso: Color { Color(red: 0.16, green: 0.095, blue: 0.06) }
+
+    private func portrait(_ player: LobbyMember, size: CGFloat) -> some View {
+        Image(systemName: player.isBot ? "cpu" : "person.fill")
+            .font(.system(size: size * 0.52, weight: .semibold))
+            .foregroundStyle(ivory)
+            .frame(width: size, height: size)
+            .background(colors[player.color].opacity(0.25), in: Circle())
+            .overlay(Circle().strokeBorder(colors[player.color], lineWidth: 1.5))
+            .accessibilityHidden(true)
+    }
+
     private func badge(_ player: LobbyMember, active: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: player.isBot ? "cpu" : "person.fill")
+            portrait(player, size: 22)
             Text(player.name).font(.system(.headline, design: .serif)).lineLimit(1).truncationMode(.tail)
-        }.font(.headline).padding(.horizontal, 12).padding(.vertical, 6)
-            .background(Color(red: 0.16, green: 0.095, blue: 0.06).opacity(0.92), in: Capsule())
-            .overlay(Capsule().strokeBorder(colors[player.color], lineWidth: 2))
+        }.foregroundStyle(ivory).padding(.horizontal, 12).padding(.vertical, 5)
+            .background(active ? colors[player.color].opacity(0.28) : espresso.opacity(0.92), in: Capsule())
+            .overlay(Capsule().strokeBorder(active ? ivory : colors[player.color], lineWidth: 2))
             .shadow(color: colors[player.color].opacity(active ? 0.9 : 0), radius: 6)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(player.name)
             .accessibilityValue(active ? "Current turn" : "")
+    }
+
+    private func currentTurn(_ player: LobbyMember) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("CURRENT TURN", systemImage: "chevron.right.circle.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(ivory)
+            HStack(spacing: 8) {
+                portrait(player, size: 34)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(player.name)
+                        .font(.system(.title3, design: .serif).weight(.semibold))
+                        .lineLimit(2).truncationMode(.tail)
+                    if !state.individual, let partner = state.members.first(where: { $0.id == player.partner }) {
+                        Text("With " + partner.name).font(.caption).lineLimit(1)
+                    }
+                }
+                .foregroundStyle(ivory)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(
+            LinearGradient(colors: [colors[player.color].opacity(0.40), espresso],
+                           startPoint: .topLeading, endPoint: .bottomTrailing),
+            in: RoundedRectangle(cornerRadius: 12)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ivory.opacity(0.75), lineWidth: 1.5))
+        .shadow(color: colors[player.color].opacity(0.65), radius: 7)
+        .accessibilityElement(children: .combine)
     }
     // Keep all table depth within the existing card footprint so it can't
     // cover a route. Only the visible top card ever uses face artwork.
@@ -151,8 +194,7 @@ struct PublicGameplayView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("CURRENT TURN").font(.caption)
-                    if let player = member(active) { badge(player, active: true) }
+                    if let player = member(active) { currentTurn(player) }
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Last Move").font(.headline)
                         if let move = state.lastMove {
