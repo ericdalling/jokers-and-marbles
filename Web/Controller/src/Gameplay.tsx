@@ -205,7 +205,7 @@ export default function Gameplay({ code, ticket }: { code: string; ticket: strin
                 <GameBoard snapshot={snapshot} receivedAt={snapshot.receivedAt} selectable={marbles} selected={marble} choices={showChoices ? choices : []}
                   preview={preview} previewRoutes={previewRoutes} onMarble={selectMarble} onPreview={choosePreview} locked={locked} zoom={zoom} />
               )}
-              <section className="hand-panel">
+              <section className={`hand-panel ${member ? `color-${member.color}` : ""}`}>
                 <h3>Your hand</h3>
                 {lastMove && snapshot.room.presentingMove && snapshot.room.winner === undefined && <span className="draw-back" aria-label="Face-down replacement draw">▧</span>}
                 <div className="card-hand">
