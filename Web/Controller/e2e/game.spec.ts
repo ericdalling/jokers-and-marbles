@@ -86,6 +86,25 @@ test("join, play a host-supplied capture, and resume the same private hand", asy
   await expect(a.getByRole("button", { name: "Joker" })).toHaveCount(0);
   await expect(b.getByRole("button", { name: "Ace of clubs" })).toHaveCount(0);
   const card = a.getByRole("button", { name: "Ace of clubs", exact: true });
+  for (const [name,width,height] of [["phone-portrait",390,844],["phone-landscape",844,390],["tablet-portrait",820,1180],["tablet-landscape",1180,820]] as const) {
+    await a.setViewportSize({width,height});
+    await expect(card).toHaveAttribute("aria-pressed", "false");
+    const before = await card.boundingBox();
+    expect(before!.height).toBeGreaterThanOrEqual(44);
+    await expect.poll(async () => card.locator(".card-face").evaluate(face =>
+      new DOMMatrix(getComputedStyle(face).transform).b)).toBeLessThan(-0.1);
+    await card.click();
+    await expect(card).toHaveAttribute("aria-pressed","true");
+    await expect.poll(async () => card.locator(".card-face").evaluate(face => {
+      const transform = new DOMMatrix(getComputedStyle(face).transform);
+      return Math.abs(transform.b) < 0.001 && transform.f <= -7.9;
+    })).toBe(true);
+    const after = await card.boundingBox();
+    expect(after?.height).toBe(before?.height);
+    expect(after!.y + after!.height).toBeLessThanOrEqual(height);
+    if (process.env.JOKERS_SCREENSHOTS) await a.screenshot({path: `${process.env.JOKERS_SCREENSHOTS}/selected-${name}.png`});
+    await card.click();
+  }
   await card.click();
   await expect(a.getByRole("button", { name: "Preview legal destination" })).toHaveCount(1);
   await card.click();
