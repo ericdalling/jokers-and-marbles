@@ -95,6 +95,15 @@ struct PublicGameplayView: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(0.5), lineWidth: 1))
                     .frame(width: 76, height: 106)
                     .offset(y: depth)
+                // The edge bands sit below the face, within the same footprint.
+                // Their count follows the visible pile depth, not private cards.
+                ForEach(0..<Int(depth / 2), id: \.self) { layer in
+                    Capsule()
+                        .fill(espresso.opacity(0.65))
+                        .frame(width: 66, height: 0.75)
+                        .offset(y: 106 + CGFloat(layer) * 2)
+                        .accessibilityHidden(true)
+                }
             }
             face().frame(width: 76, height: 106)
         }
@@ -177,7 +186,7 @@ struct PublicGameplayView: View {
                                         }
                                         VStack {
                                             if let card = state.discard {
-                                                tableStack(depth: 0) { PremiumCardView(card: card) }
+                                                tableStack(depth: 2) { PremiumCardView(card: card) }
                                             } else {
                                                 emptyCardSlot()
                                             }
